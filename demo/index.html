@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FRITZ!Box Karten – Vorschau</title>
+<style>:root{--primary-text-color:#191919;--secondary-text-color:#646464;--card-background-color:#fff;--divider-color:rgba(0,0,0,.12);--primary-color:#0a72c4;--bg:#f1f2f4}
+:root.dark{--primary-text-color:#ececec;--secondary-text-color:#a2a2a2;--card-background-color:#1c1c1c;--divider-color:rgba(255,255,255,.13);--primary-color:#3f9ae8;--bg:#101011}
+body{margin:0;background:var(--bg);color:var(--primary-text-color);font:15px system-ui,Roboto,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:14px 16px;max-width:1240px;margin:auto}header p{margin:0;flex:1;color:var(--secondary-text-color);font-size:13.5px}
+header button{font:inherit;font-size:13.5px;padding:9px 14px;border-radius:10px;border:0;background:var(--card-background-color);color:inherit}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px;padding:0 16px 40px;max-width:1240px;margin:auto;align-items:start}
+.wide{grid-column:1/-1}ha-card{background:var(--card-background-color);}</style></head><body>
+<header><p>Vorschau mit erfundenen Beispieldaten. Antippen, filtern und aufräumen funktioniert, geschaltet wird nichts Echtes.</p><button id="th">Hell / Dunkel</button></header><main></main>
+<script>
+const now=Date.now(),H=36e5,D=24*H;let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
+const states={},entities={},devices={},hist={},stat={};
+const add=(id,dev,state,attributes={},tk)=>{states[id]={entity_id:id,state:String(state),attributes};entities[id]={entity_id:id,platform:'fritz',device_id:dev,translation_key:tk}};
+const node=(id,name,model)=>devices[id]={id,name,model,identifiers:[['fritz',id]],connections:[],sw_version:'8.20',created_at:(now-400*D)/1e3,configuration_url:'http://fritz.box'};
+node('box','FRITZ!Box 7590 AX','FRITZ!Box 7590 AX');node('rep','Repeater Obergeschoss','FRITZ!Repeater 3000 AX');
+const iso=t=>new Date(t).toISOString(),B='fritz_box_7590_ax';
+add(`binary_sensor.${B}_connection`,'box','on',{},'is_connected');add(`binary_sensor.${B}_link`,'box','on',{},'is_linked');
+const S=(k,v,u,tk,x={})=>add(`sensor.${B}_${k}`,'box',v,{unit_of_measurement:u,...x},tk);
+S('external_ip','203.0.113.42',undefined,'external_ip');S('external_ipv6','2001:db8:4a::1',undefined,'external_ipv6');S('connection_uptime',iso(now-2.3*D),undefined,'connection_uptime');S('connection_type','DSL',undefined,'connection_type');
+S('dl',5310.4,'kB/s','kb_s_received');S('ul',612.7,'kB/s','kb_s_sent');S('mdl',250000,'kbit/s','max_kb_s_received');S('mul',40000,'kbit/s','max_kb_s_sent');S('ldl',267400,'kbit/s','link_kb_s_received');S('lul',46720,'kbit/s','link_kb_s_sent');
+S('gr',1843.2,'GB','gb_received');S('gs',212.6,'GB','gb_sent');S('nd',8.0,'dB','link_noise_margin_received');S('nu',5.2,'dB','link_noise_margin_sent');S('ad',14,'dB','link_attenuation_received');S('au',11,'dB','link_attenuation_sent');
+S('cpu',62,'°C','cpu_temperature');S('uptime',iso(now-19*D),undefined,undefined,{device_class:'uptime'});
+add('sensor.rep_uptime','rep',iso(now-6*D),{device_class:'uptime'});add('sensor.rep_cpu','rep',57,{unit_of_measurement:'°C'},'cpu_temperature');
+add('button.box_reboot','box','unknown',{device_class:'restart'});add('button.box_reconnect','box','unknown',{device_class:'restart'},'reconnect');add('button.rep_reboot','rep','unknown',{device_class:'restart'});
+add('update.box','box','off',{installed_version:'8.20',latest_version:'8.20'});add('update.rep','rep','on',{installed_version:'8.20',latest_version:'8.21'});
+const W=(k,n,on,std,tk)=>add(`switch.${k}`,'box',on,{friendly_name:'FRITZ!Box 7590 AX '+n,bssid:'x',standard:std,mac_address_control:false},tk);
+W('w24','WLAN 2,4 GHz','on','ax','wi_fi_main_2_4ghz');W('w5','WLAN 5 GHz','on','ax','wi_fi_main_5ghz');W('wg','Gäste-WLAN','on','ax','wi_fi_guest');
+add('switch.p1','box','on',{friendly_name:'Port forward',description:'Home Assistant',protocol:'TCP',external_port:443,internal_port:8123,internal_ip:'192.168.178.10'});
+add('switch.c1','box','off',{friendly_name:'Call deflection 0',number:'030 5550100',deflection_to_number:'0170 5550123'});
+let q='';for(let y=0;y<21;y++)for(let x=0;x<21;x++){const f=(a,b)=>x>=a&&x<a+7&&y>=b&&y<b+7?(Math.max(Math.abs(x-a-3),Math.abs(y-b-3))!==2):null;const v=f(0,0)??f(14,0)??f(0,14);if(v??rnd()>.5)q+=`<path d="M${x} ${y}h1v1h-1z"/>`}
+add('image.qr','box',iso(now),{entity_picture:'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21">${q}</svg>`)});
+const PRE={'NAS':'00:11:32','Home Assistant':'B8:27:EB','Saugroboter':'24:0A:C4','Thermostat Bad':'24:0A:C4','Steckdose Flur':'24:0A:C4','pc12-42-ab-23-7f':'24:0A:C4','PC-192-168-178-32':'3C:5A:B4','android-4f1c9a2be81d':'DA:A1:19','Smartphone Anna':'CE:12:9B','Smartphone Besuch':'6E:40:22','Smartphone Ben':'9A:31:0C','Lautsprecher Küche':'3C:5A:B4'};
+const realFetch=window.fetch;window.fetch=async(u,...a)=>/oui/.test(u)?{ok:!/local/.test(u),json:async()=>({'001132':'Synology Incorporated\nTaipei','B827EB':'Raspberry Pi Foundation\nCambridge','240AC4':'Espressif Inc.\nShanghai','3C5AB4':'Google, Inc.\nMountain View'})}:realFetch(u,...a);
+const BX='FRITZ!Box 7590 AX',RP='Repeater Obergeschoss',KE='Repeater Keller';
+[['Home Assistant',BX,'LAN',0,1000,0],['NAS',BX,'LAN',0,1000,0],['Fernseher Wohnzimmer',BX,'LAN',0,100,0],['Drucker',BX,'LAN',0,100,5],['Smartphone Anna',BX,'WLAN',-49,2402,0],['Tablet Küche',BX,'WLAN',-58,866,1],['Saugroboter',BX,'WLAN',-71,72,2],['Thermostat Bad',BX,'WLAN',-64,72,0],['Lautsprecher Küche',BX,'WLAN',-55,433,0],['Smartphone Besuch',BX,'WLAN',-61,866,0,'Zuhause Gast'],
+['Notebook Arbeitszimmer',RP,'WLAN',-52,2402,0],['Smart-TV Schlafzimmer',RP,'WLAN',-60,866,0],['Spielkonsole',RP,'WLAN',-57,1200,0],['Kamera Balkon',RP,'WLAN',-79,144,4],['Steckdose Flur',RP,'WLAN',-62,72,0],
+['Wallbox',KE,'WLAN',-84,72,7],['Waschmaschine',KE,'WLAN',-78,72,1],['Kamera Einfahrt',KE,'WLAN',-77,144,3],['Heizungssteuerung',KE,'LAN',0,100,0],['Smartphone Ben',BX,'WLAN',null,0,0,,1],['Notebook Alt',BX,'WLAN',null,0,0,,1],['pc12-42-ab-23-7f',KE,'WLAN',-66,72,0],['PC-192-168-178-32',BX,'WLAN',-62,433,0],['android-4f1c9a2be81d',RP,'WLAN',null,0,0,,1],['Alter Drucker',BX,'LAN',0,100,0,,2],['Tablet 2019',BX,'WLAN',null,0,0,,2]].forEach(([n,ap,ty,sig,max,dr,ssid,off],i)=>{
+ const id='c'+i,mac=(PRE[n]||'00:00:5E')+':10:'+(16+i).toString(16).toUpperCase()+':'+(160+i*3).toString(16).toUpperCase(),t='device_tracker.'+id;
+ devices[id]={id,name:n,model:'FRITZ!Box Tracked device',identifiers:[],connections:[['mac',mac.toLowerCase()]],created_at:(n==='Kamera Balkon'||n==='android-4f1c9a2be81d'?now-2.2*D:now-300*D)/1e3};
+ add(t,id,off?'not_home':'home',{ip:'192.168.178.'+(10+i),mac,host_name:n.replace(/\s/g,'-'),connected_to:ap,connection_type:ty,...(ty==='WLAN'?{ssid:ssid||'Zuhause'}:{}),...(off===2?{}:{last_time_reachable:iso(off?now-9*H-i*H:now-2e4)})});
+ add('switch.ia'+i,id,n==='Spielkonsole'?'off':'on',{},'internet_access');if(ty==='LAN')add('button.wol'+i,id,'unknown',{},'wake_on_lan');
+ const rate=(k,v,tk)=>add(`sensor.${id}_${k}`,id,v,{unit_of_measurement:'Mbit/s'},tk);rate('md',max||866,'link_max_download_rate');rate('mu',max||866,'link_max_upload_rate');
+ if(sig){add('sensor.'+id+'_sig',id,sig,{unit_of_measurement:'dBm',device_class:'signal_strength'});const f=Math.max(.08,Math.min(.85,(sig+90)/38));rate('d',(max*f).toFixed(1),'link_download_rate');rate('u',(max*f*.8).toFixed(1),'link_upload_rate');stat['sensor.'+id+'_sig']=sig}
+ hist[t]=(t0,t1)=>{const r=[{s:'home',lu:t0/1e3}],k=Math.round(dr*Math.max(1,(t1-t0)/D*.8)),ev=[];for(let j=0;j<k;j++)ev.push([t0+(t1-t0)*(j+.3+((i*7+j*3)%5)/12)/k,(3+((i+j)%4)*4)*6e4]);if(!off&&i<17&&i!==0)ev.push([t1-7.4*H+i*2e3,4*6e4]);ev.sort((a,b)=>a[0]-b[0]);ev.forEach(([a,d])=>r.push({s:'not_home',lu:a/1e3},{s:'home',lu:(a+d)/1e3}));if(off===2)return[{s:'not_home',lu:Math.max(t0,now-10*D)/1e3}];if(off)r.push({s:'not_home',lu:(t1-9*H-i*2e6)/1e3});if([4,5,9,11,12].includes(i)&&!ev.some(x=>x[0]>t1-7*H)){r.push({s:'not_home',lu:(t1-(5+i/9)*H)/1e3},{s:'home',lu:(t1-(1.2+i/7)*H)/1e3})}return r}});
+const reg=()=>[...Object.values(entities).map(e=>({...e,unique_id:e.entity_id,disabled_by:null})),...DIS],DIS=[];
+for(const i of[19,20,23])for(const k of['signal_strength','link_download_rate','link_max_download_rate'])DIS.push({entity_id:`sensor.c${i}_${k}`,platform:'fritz',unique_id:`AA_${k}`,disabled_by:'integration',device_id:'c'+i});
+add('button.altes_notebook_wake_on_lan','c20','unavailable',{restored:true,friendly_name:'Altes Notebook Wake on LAN'},'wake_on_lan');add('sensor.kamera_garten_signal','c20','unavailable',{restored:true,friendly_name:'Kamera Garten Signalstärke',device_class:'signal_strength'});
+const labels=[];
+const single=(m,t)=>{const id=m.entity_ids[0],a=states[id].attributes,h=new Date(t).getHours(),alt=a.connected_to===RP?BX:RP;return{[id]:[{s:'home',a:{...a,connected_to:(+id.replace(/\D/g,'')%2===0||/c21$/.test(id))&&h>=8&&h<14?alt:a.connected_to},lu:t/1e3}]}};
+const wave=(b,p)=>(t0,t1)=>{const r=[],s=Math.max(3e4,(t1-t0)/600);let e=0;for(let t=t0;t<t1;t+=s){e=e*.93+rnd()*(rnd()>.97?p:b);r.push({s:(e*.9).toFixed(1),lu:t/1e3})}return r};
+hist[`sensor.${B}_dl`]=wave(700,24000);hist[`sensor.${B}_ul`]=wave(110,3600);
+hist[`binary_sensor.${B}_connection`]=(a)=>[{s:'on',lu:a/1e3}];hist[`sensor.${B}_connection_uptime`]=(a,b)=>[...(a<now-2.3*D?[{s:iso(now-5.1*D),lu:a/1e3}]:[]),{s:iso(now-2.3*D),lu:Math.max(a,now-2.3*D)/1e3}];
+const hass={states,entities,devices,themes:{darkMode:false},callService:async()=>{},user:{is_admin:true},callWS:async m=>{window.WS=(window.WS||[]);WS.push(m);const push=()=>{hass.entities={...entities};hass.devices={...devices};cs.forEach(c=>c.hass={...hass})};
+ if(m.type==='config/entity_registry/list')return reg();if(m.type==='config/label_registry/list')return labels;if(m.type==='config/label_registry/create'){const l={label_id:'bekannt',name:m.name};labels.push(l);return l}
+ if(m.type==='config/device_registry/update'){const{type,device_id,...x}=m;devices[device_id]={...devices[device_id],...x};if('disabled_by'in x)for(const e of Object.values(ALL))if(e.device_id===device_id){if(x.disabled_by)delete entities[e.entity_id];else entities[e.entity_id]=e}push();return{}}
+ if(m.type==='config/entity_registry/remove'){delete entities[m.entity_id];delete states[m.entity_id];push();return{}}if(m.type==='config/entity_registry/update'){DIS.splice(DIS.findIndex(e=>e.entity_id===m.entity_id),1);return{}}
+ if(m.no_attributes===false)return single(m,Date.parse(m.start_time));const t0=Date.parse(m.start_time),t1=Date.parse(m.end_time)||now,o={};
+ if(m.type.startsWith('history'))m.entity_ids.forEach(i=>o[i]=hist[i]?hist[i](t0,t1):[]);
+ else m.statistic_ids.forEach(i=>{const st=m.period==='5minute'?3e5:m.period==='hour'?H:D,r=[];let e=0;for(let t=t0;t<now;t+=st){e=e*.9+(rnd()-.5)*3;const b=stat[i];r.push(b?{start:t,mean:b+e,min:b+e-4,max:b+e+4}:{start:t,mean:/_dl$/.test(i)?1500+rnd()*9000:200+rnd()*900,change:/gr$/.test(i)?14+rnd()*40:2+rnd()*5})}o[i]=r});return o}};
+customElements.define('ha-card',class extends HTMLElement{connectedCallback(){const r=document.createElement('style');r.textContent='@layer x{ha-card{background:var(--card-background-color)}}ha-card{background:var(--card-background-color)}';this.getRootNode().appendChild?.(r)}});
+</script><script src="../dist/fritzbox-cards.js"></script><script>
+const ALL={...entities};const cs=[['overview',1],['internet'],['traffic'],['connections',1],['analysis',1],['line'],['devices',1],['activity'],['control'],['system']].map(([n,w])=>{const e=document.createElement(`fritz-${n}-card`);if(w)e.className='wide';e.setConfig(n==='line'?{type:'x',tariff_down:250,tariff_up:40}:{type:'x'});document.querySelector('main').append(e);return e});
+const dark=v=>{hass.themes={darkMode:v};document.documentElement.classList.toggle('dark',v);cs.forEach(c=>c.hass=hass)};dark(matchMedia('(prefers-color-scheme:dark)').matches);
+document.getElementById('th').onclick=()=>dark(!hass.themes.darkMode);
+</script></body></html>

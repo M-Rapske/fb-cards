@@ -1,0 +1,1042 @@
+/**
+ * FRITZ!Box Karten für Home Assistant – v2.1.0
+ * Zehn Lovelace-Karten für die Integration "FRITZ!Box Tools" (Domain: fritz).
+ * https://github.com/M-Rapske/fritzbox-cards – MIT-Lizenz
+ * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
+ *
+ *   custom:fritz-overview-card      Zustand des ganzen Netzes
+ *   custom:fritz-internet-card      Status, Durchsatz, IP-Adressen, Neu verbinden
+ *   custom:fritz-traffic-card       Verlauf, Tagesvolumen, Hochrechnung
+ *   custom:fritz-line-card          Tarifabgleich, Leitungsqualität, Neuverbindungen
+ *   custom:fritz-connections-card   Radar und Geräte nach Zugangspunkt / Netzwerk
+ *   custom:fritz-analysis-card      Diagnose schlechter Verbindungen
+ *   custom:fritz-activity-card      Online-Verlauf, neue Geräte, Ereignisse
+ *   custom:fritz-devices-card       Hersteller, unbekannte Geräte, Aufräumen
+ *   custom:fritz-control-card       WLAN, Gäste-QR, Internetzugang, Ports, Rufumleitung
+ *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
+ */
+(() => {
+  const VERSION = '2.1.0';
+  const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
+
+  /* ───────────── Hilfen ───────────── */
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const bad = (s) => s == null || s === '' || s === 'unavailable' || s === 'unknown';
+  const num = (st) => { if (!st || bad(st.state)) return null; const n = Number(st.state); return Number.isFinite(n) ? n : null; };
+  const nf = (n, d = 0) => n == null ? '–' : n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const plural = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
+  const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+
+  // Umrechnung nach Mbit/s bzw. GB – Einheiten lassen sich in HA pro Entität ändern
+  const RATE = { 'bit/s': 1e-6, 'kbit/s': 1e-3, 'Mbit/s': 1, 'Gbit/s': 1e3, 'B/s': 8e-6, 'kB/s': 8e-3, 'KB/s': 8e-3, 'MB/s': 8, 'GB/s': 8e3, 'KiB/s': 8.192e-3, 'MiB/s': 8.388608, 'GiB/s': 8589.934592 };
+  const SIZE = { B: 1e-9, kB: 1e-6, KB: 1e-6, MB: 1e-3, GB: 1, TB: 1e3, KiB: 1.024e-6, MiB: 1.048576e-3, GiB: 1.073741824, TiB: 1099.511627776 };
+  const rateFactor = (st) => RATE[st?.attributes?.unit_of_measurement] ?? 1;
+  const sizeFactor = (st) => SIZE[st?.attributes?.unit_of_measurement] ?? 1;
+  const mbit = (st) => { const n = num(st); return n == null ? null : n * rateFactor(st); };
+  const gbyte = (st) => { const n = num(st); return n == null ? null : n * sizeFactor(st); };
+
+  const rateParts = (m) => m == null ? ['–', ''] : m >= 1000 ? [nf(m / 1000, 2), 'Gbit/s'] : [nf(m, m < 100 ? 1 : 0), 'Mbit/s'];
+  const fRate = (m) => rateParts(m).join(' ').trim();
+  const fSize = (g) => g == null ? '–' : g >= 1000 ? `${nf(g / 1000, 2)} TB` : `${nf(g, g < 100 ? 1 : 0)} GB`;
+  const fDur = (ms) => {
+    if (ms == null || !Number.isFinite(ms)) return '–';
+    const m = Math.round(Math.max(0, ms) / MIN);
+    if (m < 1) return 'unter 1 Min.';
+    if (m < 60) return `${m} Min.`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h} Std. ${m % 60} Min.`;
+    const d = Math.floor(h / 24);
+    return `${d} ${d === 1 ? 'Tag' : 'Tage'} ${h % 24} Std.`;
+  };
+  const fTime = (t) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const fDate = (t) => new Date(t).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const since = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? Date.now() - t : null; };
+
+  /* ───────────── Icons (eigene, 24er Raster) ───────────── */
+  const I = {
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+    down: '<path d="M12 4v15M6 13l6 6 6-6"/>', up: '<path d="M12 20V5M6 11l6-6 6 6"/>',
+    ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
+    warn: '<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>',
+    bad: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
+    wifi: '<path d="M2.5 9.5a14 14 0 0119 0M5.8 13a9 9 0 0112.4 0M9 16.4a4.4 4.4 0 016 0"/><path d="M12 19.8v.1"/>',
+    lan: '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>',
+    box: '<rect x="3" y="12" width="18" height="7" rx="2"/><path d="M7 15.5v.1M10.5 15.5v.1M7 12L5 5M17 12l2-7"/>',
+    chart: '<path d="M4 4v16h16"/><path d="M7.5 15l3.5-5 3 3 5-7"/>',
+    line: '<path d="M2.5 12h4l2.5-7 5 14 2.5-7h5"/>',
+    scan: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    refresh: '<path d="M20 5v5h-5M4 19v-5h5"/><path d="M5.5 9.5A7.5 7.5 0 0119 8l1 2M18.500 14.500A7.500 7.500 0 015 16l-1-2"/>',
+    power: '<path d="M12 3v8"/><path d="M6.500 6.500a8 8 0 1011 0"/>',
+    chev: '<path d="M7 10l5 5 5-5"/>', out: '<path d="M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9"/>',
+    port: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
+    phone: '<path d="M6 3h3l2 5-2.500 1.500a11 11 0 006 6L16 13l5 2v3c0 2-1.500 3-3 3C10 21 3 14 3 6c0-1.500 1-3 3-3z"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 3.500-7 8-7s8 2 8 7"/>',
+    tick: '<path d="M5 12.5l4.500 4.500L19 7.500"/>',
+    help: '<path d="M8.500 9a3.600 3.600 0 117 1c0 2.500-3.500 2.700-3.500 5M12 18.800v.1"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    eye: '<path d="M2 12c3-5 6.500-7 10-7s7 2 10 7c-3 5-6.500 7-10 7s-7-2-10-7z"/><circle cx="12" cy="12" r="3"/>',
+  };
+  const icon = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || I.info}</svg>`;
+
+  /* ───────────── Erkennung der Entitäten ───────────── */
+  // Rückfall über die entity_id, falls translation_key fehlt (deutsch und englisch)
+  const FALLBACK = [
+    ['link_noise_margin_sent', /link_upload_noise/], ['link_noise_margin_received', /link_download_noise/],
+    ['link_attenuation_sent', /link_upload_power/], ['link_attenuation_received', /link_download_power/],
+    ['link_kb_s_sent', /link_upload_throughput/], ['link_kb_s_received', /link_download_throughput/],
+    ['external_ipv6', /ext\w*_ipv6/], ['external_ip', /ext\w*_ip(v4)?(_|$)/],
+    ['connection_uptime', /(connection_uptime|verbindungsdauer|verbindungszeit)/],
+    ['cpu_temperature', /cpu_temp/], ['kb_s_sent', /(?<!max_connection_)upload_(throughput|durchsatz)$/],
+    ['kb_s_received', /(?<!max_connection_)download_(throughput|durchsatz)$/],
+    ['max_kb_s_sent', /max_connection_upload/], ['max_kb_s_received', /max_connection_download/],
+    ['gb_sent', /gb_sent$/], ['gb_received', /gb_received$/],
+  ];
+  const roleOf = (e, st) => {
+    const [dom, id] = e.entity_id.split('.'), tk = e.translation_key, a = st?.attributes || {}, dc = a.device_class;
+    switch (dom) {
+      case 'device_tracker': return 'tracker';
+      case 'update': return 'update';
+      case 'image': return 'guest_qr';
+      case 'binary_sensor': return tk || (dc === 'plug' ? 'is_linked' : 'is_connected');
+      case 'button': return tk || (dc === 'restart' ? (/reconnect|neu_?verbinden/.test(id) ? 'reconnect' : 'reboot') : /wake/.test(id) ? 'wake_on_lan' : 'button');
+      case 'switch':
+        if (tk?.startsWith('wi_fi')) return 'wifi';
+        if (tk === 'internet_access') return 'internet_access';
+        if ('external_port' in a) return 'port';
+        if ('deflection_to_number' in a) return 'deflection';
+        if ('bssid' in a) return 'wifi';
+        if (/call_deflection|rufumleitung/.test(id)) return 'deflection';
+        if (/port_forward|portfreigabe/.test(id)) return 'port';
+        if (/internet(_access|zugang)|internetzugriff/.test(id)) return 'internet_access';
+        return /wi_?fi|wlan/.test(id) ? 'wifi' : 'switch';
+      case 'sensor':
+        if (tk) return tk;
+        if (dc === 'signal_strength') return 'signal_strength';
+        for (const [r, re] of FALLBACK) if (re.test(id)) return r;
+        if (dc === 'timestamp' || dc === 'uptime') return 'device_uptime';
+        return 'sensor';
+    }
+    return dom;
+  };
+
+  let cache = {};
+  function discover(hass) {
+    if (cache.e === hass.entities && cache.d === hass.devices && cache.n === Object.keys(hass.states).length) return cache.m;
+    const byDev = new Map(), macToDev = new Map();
+    for (const d of Object.values(hass.devices || {})) for (const [t, v] of d.connections || []) if (t === 'mac') macToDev.set(String(v).toLowerCase(), d.id);
+    for (const e of Object.values(hass.entities || {})) {
+      if (e.platform !== 'fritz' || e.hidden) continue;
+      const st = hass.states[e.entity_id];
+      const mac = st?.attributes?.mac;
+      const did = e.device_id || (mac && macToDev.get(String(mac).toLowerCase())) || e.entity_id;
+      if (!byDev.has(did)) byDev.set(did, { id: did, dev: hass.devices?.[did] || null, r: {}, all: [] });
+      const x = byDev.get(did), role = roleOf(e, st);
+      x.all.push({ id: e.entity_id, role });
+      if (!(role in x.r)) x.r[role] = e.entity_id;
+    }
+    const nodes = [], clients = [];
+    for (const x of byDev.values()) {
+      const isNode = (x.dev?.identifiers || []).some(([d]) => d === 'fritz') || x.r.external_ip || x.r.reboot || x.r.is_connected;
+      if (isNode) nodes.push(x); else clients.push(x);
+    }
+    nodes.forEach((n) => { n.name = n.dev?.name_by_user || n.dev?.name || 'FRITZ!Box'; });
+    nodes.sort((a, b) => !!b.r.external_ip - !!a.r.external_ip || !!b.r.is_connected - !!a.r.is_connected || a.name.localeCompare(b.name));
+    cache = { e: hass.entities, d: hass.devices, n: Object.keys(hass.states).length, m: { nodes, clients } };
+    return cache.m;
+  }
+
+  const UNKNOWN_AP = 'Zugangspunkt unbekannt';
+  function clientList(hass, model) {
+    const S = hass.states, out = [];
+    for (const c of model.clients) {
+      if (!c.r.tracker) continue;
+      const t = S[c.r.tracker]; if (!t) continue;
+      const a = t.attributes, type = String(a.connection_type || '').toUpperCase();
+      const kind = /WLAN|WIFI/.test(type) ? 'wlan' : /LAN|ETHERNET/.test(type) ? 'lan' : '';
+      const g = (r) => S[c.r[r]];
+      out.push({
+        key: c.id, r: c.r, tracker: c.r.tracker, online: t.state === 'home', state: t.state,
+        name: c.dev?.name_by_user || c.dev?.name || a.friendly_name || a.host_name || c.r.tracker,
+        ap: a.connected_to || UNKNOWN_AP, kind, type, ssid: a.ssid || '', ip: a.ip || '', mac: a.mac || '', host: a.host_name || '',
+        last: a.last_time_reachable, signal: num(g('signal_strength')),
+        down: mbit(g('link_download_rate')), up: mbit(g('link_upload_rate')),
+        maxDown: mbit(g('link_max_download_rate')), maxUp: mbit(g('link_max_upload_rate')),
+        access: g('internet_access')?.state,
+      });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  }
+
+  /* ───────────── Bewertung ───────────── */
+  const sigLevel = (s, cfg = {}) => {
+    const weak = cfg.signal_weak ?? -75, ok = cfg.signal_ok ?? -67;
+    if (s == null) return null;
+    if (s >= ok + 10) return { n: 4, c: 'good', t: 'sehr gut' };
+    if (s >= ok) return { n: 3, c: 'good', t: 'gut' };
+    if (s >= weak) return { n: 2, c: 'warn', t: 'mittel' };
+    return { n: 1, c: 'crit', t: 'schwach' };
+  };
+  const bars = (s, cfg) => {
+    const l = sigLevel(s, cfg); if (!l) return '';
+    return `<svg class="bars ${l.c}" viewBox="0 0 18 14" role="img" aria-label="Signal ${l.t}">${[0, 1, 2, 3].map((i) => `<rect class="${i < l.n ? 'on' : ''}" x="${i * 4.700}" y="${10 - i * 3.200}" width="3.200" height="${4 + i * 3.200}" rx="1"/>`).join('')}</svg>`;
+  };
+  const pill = (c, t) => `<span class="pill ${c}">${icon({ good: 'ok', warn: 'warn', crit: 'bad' }[c] || 'info')}${esc(t)}</span>`;
+
+  /* ───────────── Verlauf und Statistik ───────────── */
+  async function history(hass, ids, start, end = Date.now()) {
+    const out = {};
+    ids = ids.filter(Boolean);
+    for (let i = 0; i < ids.length; i += 15) {
+      const r = await hass.callWS({
+        type: 'history/history_during_period', start_time: new Date(start).toISOString(), end_time: new Date(end).toISOString(),
+        entity_ids: ids.slice(i, i + 15), include_start_time_state: true, significant_changes_only: false, minimal_response: true, no_attributes: true,
+      });
+      for (const [k, v] of Object.entries(r || {})) out[k] = v.map((x) => ({ s: x.s, t: Math.max(start, (x.lc ?? x.lu) * 1000) }));
+    }
+    return out;
+  }
+  const statistics = (hass, ids, start, period, types) => {
+    ids = ids.filter(Boolean);
+    return ids.length ? hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(start).toISOString(), statistic_ids: ids, period, types }) : Promise.resolve({});
+  };
+  const ms = (v) => typeof v === 'number' ? v : Date.parse(v);
+
+  // Zeitgewichteter Mittelwert je Abschnitt
+  function buckets(rows, t0, t1, n, f = 1) {
+    const w = (t1 - t0) / n, sum = new Float64Array(n), dur = new Float64Array(n);
+    (rows || []).forEach((r, i) => {
+      const v = bad(r.s) ? NaN : Number(r.s); if (!Number.isFinite(v)) return;
+      let a = Math.max(t0, r.t); const e = Math.min(t1, rows[i + 1]?.t ?? t1);
+      while (a < e) {
+        const b = Math.min(n - 1, Math.floor((a - t0) / w)), be = b === n - 1 ? t1 : t0 + (b + 1) * w, x = Math.min(e, be);
+        if (x <= a) break;
+        sum[b] += v * f * (x - a); dur[b] += x - a; a = x;
+      }
+    });
+    return Array.from(sum, (s, i) => [t0 + (i + 0.5) * w, dur[i] ? s / dur[i] : null]);
+  }
+
+  /* ───────────── Diagramm ───────────── */
+  const nice = (m) => { if (!(m > 0)) return 1; const p = 10 ** Math.floor(Math.log10(m)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((v) => v >= m); };
+  const pathOf = (pts, x, y) => { let d = '', pen = false; for (const [t, v] of pts) { if (v == null) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${x(t).toFixed(1)} ${y(v).toFixed(1)}`; pen = true; } return d; };
+  function chart({ w, h, t0, t1, series, long }) {
+    const L = 40, R = 6, T = 8, B = 26, top = nice(Math.max(0.1, ...series.flatMap((s) => s.pts.map((p) => p[1] ?? 0))));
+    const x = (t) => L + (t - t0) / (t1 - t0) * (w - L - R), y = (v) => h - B - v / top * (h - T - B);
+    const grid = [0, .5, 1].map((k) => `<line class="grid" x1="${L}" x2="${w - R}" y1="${y(top * k)}" y2="${y(top * k)}"/><text class="ax" x="${L - 6}" y="${y(top * k) + 3.5}" text-anchor="end">${nf(top * k, top * k < 10 && (top * k) % 1 ? 1 : 0)}</text>`).join('');
+    const n = w < 420 ? 3 : 5;
+    const ticks = Array.from({ length: n }, (_, i) => { const t = t0 + (t1 - t0) * i / (n - 1); return `<text class="ax" x="${x(t)}" y="${h - 4}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${long ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : fTime(t)}</text>`; }).join('');
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Verlauf ${series.map((s) => s.name).join(' und ')} in Mbit/s">${grid}${ticks}${series.map((s) => `<path class="ar ${s.c}" d="${areaOf(s.pts, x, y, h - B)}"/><path class="ln ${s.c}" d="${pathOf(s.pts, x, y)}"/>`).join('')}</svg>`;
+  }
+  const areaOf = (pts, x, y, base) => { let d = '', run = []; const end = () => { if (run.length > 1) d += `${pathOf(run, x, y)}L${x(run[run.length - 1][0]).toFixed(1)} ${base}L${x(run[0][0]).toFixed(1)} ${base}Z`; run = []; }; for (const p of pts) p[1] == null ? end() : run.push(p); end(); return d; };
+  function spark(pts, c, w = 120, h = 30, lo, hi) {
+    const v = pts.map((p) => p[1]).filter((q) => q != null); if (v.length < 2) return '';
+    const a = lo ?? 0, b = Math.max(hi ?? Math.max(...v), a + 0.1), t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = (t) => (t - t0) / (t1 - t0) * w, Y = (q) => h - 2 - (Math.min(b, Math.max(a, q)) - a) / (b - a) * (h - 4);
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="ar ${c}" d="${areaOf(pts, X, Y, h)}"/><path class="ln ${c}" d="${pathOf(pts, X, Y)}"/></svg>`;
+  }
+
+  /* ───────────── DOM-Abgleich: erhält Fokus, Eingaben und Animationen ───────────── */
+  function patch(a, b) {
+    const old = [...a.childNodes], keyed = new Map();
+    old.forEach((n) => n.nodeType === 1 && n.dataset?.k && keyed.set(n.dataset.k, n));
+    const used = new Set(); let p = 0, i = 0;
+    for (const nb of [...b.childNodes]) {
+      const k = nb.nodeType === 1 && nb.dataset?.k; let m = null;
+      if (k) { m = keyed.get(k); if (m && (used.has(m) || m.nodeName !== nb.nodeName)) m = null; } else {
+        while (p < old.length && (used.has(old[p]) || old[p].dataset?.k)) p++;
+        if (p < old.length && old[p].nodeName === nb.nodeName) m = old[p++];
+      }
+      if (m) {
+        used.add(m);
+        if (m.nodeType === 3) { if (m.data !== nb.data) m.data = nb.data; } else if (m.nodeType === 1 && !m.hasAttribute('data-static')) {
+          for (const { name } of [...m.attributes]) if (!nb.hasAttribute(name)) m.removeAttribute(name);
+          for (const { name, value } of [...nb.attributes]) if (m.getAttribute(name) !== value) m.setAttribute(name, value);
+          patch(m, nb);
+        }
+      } else m = nb;
+      if (a.childNodes[i] !== m) a.insertBefore(m, a.childNodes[i] || null);
+      i++;
+    }
+    old.forEach((n) => { if (!used.has(n) && n.parentNode === a) n.remove(); });
+  }
+
+  /* ───────────── Abgeleitete Auswertungen (gemeinsamer Zwischenspeicher für alle Karten) ───────────── */
+  const pool = new WeakMap();
+  function shared(hass, key, ttl, fn) {
+    if (!pool.has(hass.callWS)) pool.set(hass.callWS, new Map());
+    const m = pool.get(hass.callWS), x = m.get(key);
+    if (x && Date.now() - x.t < ttl) return x.p;
+    const p = fn(); m.set(key, { t: Date.now(), p }); p.catch(() => { if (m.get(key)?.p === p) m.delete(key); });
+    if (m.size > 24) m.delete(m.keys().next().value);
+    return p;
+  }
+
+  // Sprünge der Verbindungszeit = Neuverbindung; is_connected liefert die Dauer
+  function lineEvents(upRows, conRows) {
+    const ev = []; let last = null;
+    for (const r of upRows || []) { const t = Date.parse(r.s); if (!Number.isFinite(t)) continue; if (last != null && t - last > 2 * MIN) ev.push({ t, dur: null }); last = t; }
+    (conRows || []).forEach((r, i, a) => {
+      if (r.s !== 'off') return; const next = a.slice(i + 1).find((x) => x.s === 'on'), end = next ? next.t : Date.now(), dur = end - r.t;
+      const hit = ev.find((e) => e.t >= r.t - 3 * MIN && e.t <= end + 3 * MIN);
+      if (hit) hit.dur = dur; else ev.push({ t: r.t, dur, open: !next });
+    });
+    // An mindestens drei Tagen zur gleichen Uhrzeit: automatische Trennung
+    const mod = (t) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); }, near = (a, b) => { const x = Math.abs(mod(a) - mod(b)); return Math.min(x, 1440 - x) <= 30; };
+    ev.forEach((e) => { e.auto = !e.open && new Set(ev.filter((f) => near(e.t, f.t)).map((f) => new Date(f.t).toDateString())).size >= 3; });
+    return ev.sort((a, b) => b.t - a.t);
+  }
+  const lineWeek = (hass, box) => shared(hass, `line:${box.id}`, 9 * MIN, async () => {
+    const r = box.r, t1 = Date.now(), t0 = t1 - 7 * DAY, h = await history(hass, [r.connection_uptime, r.is_connected], t0, t1), con = h[r.is_connected] || [];
+    let known = 0, on = 0; con.forEach((x, i) => { const d = (con[i + 1]?.t ?? t1) - x.t; if (x.s === 'on') { on += d; known += d; } else if (x.s === 'off') known += d; });
+    return { ev: lineEvents(h[r.connection_uptime], con), avail: known > HOUR ? on / known * 100 : null, t0, t1 };
+  });
+
+  // Offline-Abschnitte zwischen zwei Online-Phasen, kürzer als die Grenze
+  function dropsOf(rows, limit) {
+    const out = []; let start = null, seen = false;
+    for (const r of rows || []) {
+      if (r.s === 'home') { if (start != null && r.t - start < limit) out.push({ t: start, dur: r.t - start }); start = null; seen = true; }
+      else if (r.s === 'not_home') { if (seen && start == null) start = r.t; }
+      else { start = null; seen = false; }
+    }
+    return out;
+  }
+  // Fallen viele Geräte im selben Moment aus, liegt es am Netz, nicht am Gerät
+  function collective(byKey, total) {
+    const all = Object.entries(byKey).flatMap(([k, d]) => d.map((x) => ({ k, x }))).sort((a, b) => a.x.t - b.x.t), ev = [], need = Math.max(4, Math.ceil(total * 0.3));
+    for (let i = 0; i < all.length;) {
+      let j = i; while (j < all.length && all[j].x.t - all[i].x.t <= 2 * MIN) j++;
+      const g = all.slice(i, j), ks = new Set(g.map((y) => y.k));
+      if (ks.size >= need) { ev.push({ t: all[i].x.t, n: ks.size }); g.forEach((y) => { y.x.net = true; }); i = j; } else i++;
+    }
+    return ev;
+  }
+  const insight = (hass, cl, hours, short) => shared(hass, `ins:${hours}:${short}:${cl.map((c) => c.tracker + (c.r.signal_strength ? '+' : '')).join()}`, 9 * MIN, async () => {
+    const t1 = Date.now(), t0 = t1 - hours * HOUR;
+    const [h, s] = await Promise.all([history(hass, cl.map((c) => c.tracker), t0, t1),
+      statistics(hass, cl.map((c) => c.r.signal_strength), t0, hours <= 24 ? '5minute' : 'hour', ['mean', 'min', 'max']).catch(() => ({}))]);
+    const drops = {}, dev = {}, mid = new Date(); mid.setHours(0, 0, 0, 0);
+    cl.forEach((c) => { drops[c.key] = dropsOf(h[c.tracker], short * MIN); });
+    const net = collective(drops, cl.filter((c) => (h[c.tracker] || []).some((x) => x.s === 'home')).length);
+    for (const c of cl) {
+      const rows = h[c.tracker] || [], st = s[c.r.signal_strength] || [], ok = (k) => st.map((x) => x[k]).filter((v) => v != null), lo = ok('min'), hi = ok('max');
+      const on = (from) => rows.reduce((q, r, i) => r.s === 'home' ? q + Math.max(0, (rows[i + 1]?.t ?? t1) - Math.max(from, r.t)) : q, 0);
+      dev[c.key] = { rows, drops: drops[c.key].filter((d) => !d.net), sig: avg(ok('mean')), min: lo.length ? Math.min(...lo) : null, max: hi.length ? Math.max(...hi) : null, pts: st.map((x) => [ms(x.start), x.mean]), today: on(Math.max(t0, mid.getTime())), share: on(t0) / (t1 - t0) * 100 };
+    }
+    return { t0, t1, hours, dev, net };
+  });
+
+  function assess(c, h, days, cfg) {
+    const why = [], tips = [], weak = cfg.signal_weak ?? -75, ok = cfg.signal_ok ?? -67; let pen = 0;
+    const sig = h.sig ?? c.signal, n = h.drops.length, perDay = n / days;
+    if (c.kind !== 'lan' && sig != null) {
+      if (sig < weak) { pen += sig < weak - 7 ? 60 : 46; why.push('Schwaches Signal'); }
+      else if (sig < ok) { pen += 22; why.push('Mittleres Signal'); }
+      if (h.min != null && h.max != null && h.max - h.min > 20 && sig < ok) { pen += 8; why.push('Signal schwankt'); }
+    }
+    if (n) { pen += n === 1 ? 5 : Math.min(55, 4 + perDay * 8); why.push(plural(n, 'Aussetzer', 'Aussetzer')); }
+    if (c.kind === 'wlan' && c.down != null && c.maxDown > 50 && c.down / c.maxDown < 0.15) { pen += 10; why.push('Niedrige Linkrate'); }
+    if (sig != null && sig < ok && c.kind !== 'lan') tips.push('Bring das Gerät näher an einen Zugangspunkt oder stell einen Repeater auf halber Strecke auf.', 'Prüfe, ob es am nächstgelegenen Zugangspunkt hängt. WLAN am Gerät aus- und wieder einschalten erzwingt eine neue Wahl.');
+    if (n > 1) {
+      if (c.kind === 'lan') tips.push('Tausche Netzwerkkabel und Port.', 'Stell den LAN-Port der FRITZ!Box von „Green Mode“ auf „Power Mode“.', 'Prüfe den Energiesparmodus der Netzwerkkarte.');
+      else if (sig == null || sig >= ok) tips.push('Häufige Ursachen sind Energiesparmodus, ein schwaches Netzteil oder alte Firmware des Geräts.', 'Den Abmeldegrund zeigt die FRITZ!Box unter System → Ereignisse → WLAN.');
+      else tips.push('Prüfe in der FRITZ!Box unter WLAN → Funkkanal die Belegung und lass den Kanal automatisch setzen.');
+    }
+    if (c.kind === 'lan' && c.maxDown != null && c.maxDown <= 100) tips.push('Die LAN-Verbindung läuft mit höchstens 100 Mbit/s. Kann das Gerät mehr, liegt es oft am Kabel oder am Port.');
+    const score = Math.max(0, Math.round(100 - pen)), blind = c.kind !== 'lan' && sig == null;
+    return { score, why, tips, blind, sig, cls: score < 55 ? 'crit' : score < 80 ? 'warn' : blind ? 'none' : 'good' };
+  }
+  const judge = (cl, D, cfg) => cl.map((c) => { const h = D.dev[c.key]; return h && (c.online || h.rows.some((r) => r.s === 'home')) ? { c, h, a: assess(c, h, D.hours / 24, cfg) } : null; }).filter(Boolean).sort((a, b) => a.a.score - b.a.score);
+  const apStats = (X, cfg) => [...X.reduce((m, x) => m.set(x.c.ap, [...(m.get(x.c.ap) || []), x]), new Map())].filter(([a]) => a !== UNKNOWN_AP).map(([ap, d]) => {
+    const s = d.filter((x) => x.c.kind === 'wlan').map((x) => x.a.sig).filter((v) => v != null);
+    return { ap, n: d.length, s: avg(s), sn: s.length, weak: s.filter((v) => v < (cfg.signal_weak ?? -75)).length, dr: d.reduce((q, x) => q + x.h.drops.length, 0) };
+  }).sort((a, b) => b.n - a.n);
+  function peakHour(X) {
+    const n = Array(24).fill(0); X.forEach((x) => x.h.drops.forEach((d) => { n[new Date(d.t).getHours()]++; }));
+    const sum = n.reduce((a, b) => a + b, 0); let best = 0, val = 0;
+    for (let i = 0; i < 24; i++) { const v = n[i] + n[(i + 1) % 24]; if (v > val) { val = v; best = i; } }
+    return { n, sum, best, val, clear: sum >= 5 && val / sum >= 0.35 };
+  }
+  const newDevices = (hass, m, box, cl) => {
+    // Erst ab einem Tag nach Einrichtung der Integration, sonst wäre am Anfang alles neu
+    const at = (id) => (hass.devices?.[id]?.created_at || 0) * 1000, base = at(box.id) + DAY;
+    return cl.map((c) => ({ c, t: at(c.key) })).filter((x) => x.t > base && x.t > Date.now() - 7 * DAY).sort((a, b) => b.t - a.t);
+  };
+
+  /* ───────────── Hersteller und Identität ───────────── */
+  // Die Liste wird einmal geladen und im Browser ausgewertet. MAC-Adressen verlassen das Gerät dabei nicht.
+  // Ohne Internet: Datei als /config/www/oui.json ablegen, sie hat Vorrang.
+  const OUI_URLS = ['/local/oui.json', 'https://cdn.jsdelivr.net/npm/oui-data@2/index.json'], OUI_KEY = 'fritz-cards-oui';
+  const oui = { map: {}, busy: false, next: 0, subs: new Set() };
+  try { oui.map = JSON.parse(localStorage.getItem(OUI_KEY)) || {}; } catch (e) { /* kein Speicher verfügbar */ }
+  const hex = (mac) => String(mac || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+  const isRandom = (mac) => { const h = hex(mac); return h.length === 12 && (parseInt(h.slice(0, 2), 16) & 2) === 2; };
+  const cleanVendor = (v) => String(v || '').split('\n')[0].replace(/[,.]?\s*\b(co\.?,?\s*ltd|gmbh(\s*&\s*co\.?\s*kg)?|inc|incorporated|corp|corporation|ltd|limited|llc|ag|b\.?v|s\.?a|company|foundation|technology|technologies|electronics)\b\.?/gi, '').replace(/[\s,.]+$/, '').trim();
+  async function loadVendors(macs) {
+    const need = [...new Set(macs.filter((m) => hex(m).length === 12 && !isRandom(m)).map((m) => hex(m).slice(0, 6)))].filter((p) => !(p in oui.map));
+    if (!need.length || oui.busy || Date.now() < oui.next) return;
+    oui.busy = true; oui.next = Date.now() + HOUR;
+    try {
+      for (const u of OUI_URLS) {
+        const db = await fetch(u).then((x) => x.ok ? x.json() : null).catch(() => null); if (!db) continue;
+        need.forEach((p) => { oui.map[p] = cleanVendor(db[p] ?? db[p.toLowerCase()]); });
+        try { localStorage.setItem(OUI_KEY, JSON.stringify(oui.map)); } catch (e) { /* kein Speicher verfügbar */ }
+        break;
+      }
+    } finally { oui.busy = false; oui.subs.forEach((f) => f()); }
+  }
+  const HINTS = [[/iphone/i, 'iPhone'], [/ipad/i, 'iPad'], [/macbook|imac|mac-?mini/i, 'Mac'], [/apple.?tv/i, 'Apple TV'], [/bambu/i, '3D-Drucker'], [/shelly|allterco/i, 'Shelly-Schaltgerät'], [/tasmota|esphome|^esp[-_]/i, 'Smart-Home-Gerät'], [/tuya/i, 'Smart-Home-Gerät (Tuya)'],
+    [/fire.?tv|kindle|echo|amazon/i, 'Amazon-Gerät, etwa Echo oder Fire TV'], [/chromecast|google.?(home|nest)|nest/i, 'Google-Lautsprecher oder Chromecast'], [/sonos/i, 'Sonos-Lautsprecher'], [/playstation|nintendo|xbox/i, 'Spielkonsole'], [/synology|diskstation|qnap/i, 'NAS'], [/raspberry/i, 'Raspberry Pi'],
+    [/brother|canon|epson|kyocera|printer|drucker/i, 'Drucker'], [/bravia|webos|lgwebostv|samsung.?tv|smart.?tv/i, 'Fernseher'], [/roborock|dreame|roomba|irobot|ecovacs/i, 'Saugroboter'], [/hikvision|dahua|reolink|camera|kamera/i, 'Kamera'], [/vmware|qemu|virtualbox|proxmox/i, 'Virtuelle Maschine'], [/^(desktop|laptop)-/i, 'Windows-PC'], [/android|galaxy|pixel|redmi|oneplus/i, 'Android-Gerät'], [/espressif/i, 'Smart-Home-Gerät (ESP-Chip)'], [/signify|philips light/i, 'Hue-Beleuchtung']];
+  const GENERIC = [/^pc[-_.]?([0-9a-f]{1,3}[-_.:]){2,}/i, /^([0-9a-f]{2}[-_.:]?){5}[0-9a-f]{2}$/i, /^\d+([-.]\d+){3}$/, /^(android|esp|espressif|device|wlan|host)[-_]?[0-9a-f]{4,}$/i, /^(unknown|unbekannt|localhost|espressif|android|wlan0|null|none|\*|-)?$/i];
+  let knownLabel = 'bekannt';
+  const KNOWN = 'Bekannt', TRACKED = 'FRITZ!Box Tracked device';
+  function identity(hass, c) {
+    const dev = hass.devices?.[c.key], m = hex(c.mac), random = isRandom(c.mac), vendor = oui.map[m.slice(0, 6)] || '';
+    // Kennt eine andere Integration dieselbe MAC-Adresse, ist ihr Eintrag genauer
+    const sib = !m ? [] : macIndex(hass).get(m) || [], other = sib.find((d) => d.id !== c.key && d.model !== TRACKED && !(d.identifiers || []).some(([x]) => x === 'fritz')) || (dev && dev.model !== TRACKED && (dev.identifiers || []).length ? dev : null);
+    const maker = other?.manufacturer && !/^FRITZ!$/.test(other.manufacturer) ? other.manufacturer : vendor;
+    const hint = other?.model || HINTS.find(([re]) => re.test(c.name) || re.test(c.host) || re.test(maker))?.[1] || (random ? 'Smartphone, Tablet oder Notebook' : '');
+    const generic = GENERIC.some((re) => re.test(c.name.trim())), marked = (dev?.labels || []).some((l) => l === knownLabel), known = !!(marked || dev?.name_by_user || dev?.area_id || other);
+    const born = (dev?.created_at || 0) * 1000;
+    return { maker, vendor, random, hint, sure: !!other?.model, generic, marked, known, unclear: !known && (generic || (random && !hint.length) || (born > Date.now() - 7 * DAY && born > 1e12)), born: born > 1e12 ? born : null, other };
+  }
+  let macC = {};
+  const macIndex = (hass) => {
+    if (macC.d === hass.devices) return macC.m;
+    const m = new Map(); for (const d of Object.values(hass.devices || {})) for (const [t, v] of d.connections || []) if (t === 'mac') { const k = hex(v); m.set(k, [...(m.get(k) || []), d]); }
+    macC = { d: hass.devices, m }; return m;
+  };
+  const idText = (i, name = '') => [i.maker || (i.random ? 'Zufällige MAC-Adresse' : 'Hersteller unbekannt'), i.hint && !`${i.maker} ${name}`.toLowerCase().includes(i.hint.toLowerCase()) ? (i.sure ? i.hint : `vermutlich ${i.hint}`) : ''].filter(Boolean).join(' · ');
+
+  // Wann war ein Gerät verbunden und über welchen Zugangspunkt?
+  // Online-Zeiten kommen vollständig aus dem Verlauf, der Zugangspunkt wird in jedem Abschnitt stichprobenartig gelesen.
+  const visits = (hass, c, days) => shared(hass, `vis:${c.tracker}:${days}`, 2 * MIN, async () => {
+    const id = c.tracker, t1 = Date.now(), t0 = t1 - days * DAY, rows = (await history(hass, [id], t0, t1))[id] || [], raw = [];
+    rows.forEach((x, i) => { if (x.s === 'home') { const b = rows[i + 1]?.t ?? t1, l = raw[raw.length - 1]; if (l && x.t - l.b < 2 * MIN) l.b = b; else raw.push({ a: x.t, b }); } });
+    let budget = 240;
+    const at = async (t) => {
+      if (budget-- <= 0) return null;
+      const r = await hass.callWS({ type: 'history/history_during_period', start_time: new Date(t).toISOString(), end_time: new Date(t + 1000).toISOString(), entity_ids: [id], include_start_time_state: true, significant_changes_only: false, minimal_response: false, no_attributes: false });
+      const a = r?.[id]?.[0]?.a; return a?.connected_to ? { t, ap: a.connected_to, ssid: a.ssid || '' } : null;
+    };
+    const V = raw.slice(-15).reverse(), total = raw.reduce((q, v) => q + v.b - v.a, 0);
+    for (const v of V) {
+      const len = v.b - v.a, n = Math.max(1, Math.min(72, Math.ceil(len / HOUR))), T = Array.from({ length: n }, (_, i) => v.a + Math.min(len / 2, 40e3) + (len - Math.min(len, 80e3)) * (n === 1 ? 0 : i / (n - 1)));
+      const S = []; for (let i = 0; i < T.length; i += 6) S.push(...await Promise.all(T.slice(i, i + 6).map(at)));
+      const P = S.filter(Boolean), seg = [];
+      for (let i = 0; i < P.length; i++) {
+        const l = seg[seg.length - 1];
+        if (!l) seg.push({ ap: P[i].ap, ssid: P[i].ssid, a: v.a, b: v.b });
+        else if (l.ap !== P[i].ap) { let lo = P[i - 1].t, hi = P[i].t; for (let k = 0; k < 4 && hi - lo > 3 * MIN; k++) { const q = await at((lo + hi) / 2); if (!q) break; if (q.ap === l.ap) lo = q.t; else hi = q.t; } l.b = hi; seg.push({ ap: P[i].ap, ssid: P[i].ssid, a: hi, b: v.b }); }
+      }
+      v.seg = seg; v.open = v.b >= t1 - 1000;
+    }
+    const by = new Map(); V.forEach((v) => v.seg.forEach((x) => by.set(x.ap, (by.get(x.ap) || 0) + x.b - x.a)));
+    return { V, more: raw.length - V.length, total, from: rows[0]?.t > t0 + HOUR ? rows[0].t : null, empty: !rows.length, ap: [...by].sort((a, b) => b[1] - a[1]), last: raw.length ? raw[raw.length - 1].b : null };
+  });
+
+  const rateNoise = (v) => v < 4 ? ['crit', 'kritisch'] : v < 6 ? ['warn', 'knapp'] : ['good', v >= 9 ? 'gut' : 'normal'];
+  const rateAtt = (v) => v > 40 ? ['crit', 'hoch'] : v > 25 ? ['warn', 'erhöht'] : ['good', 'gut'];
+
+  /* ───────────── Stil ───────────── */
+  const CSS = `
+:host{display:block;container-type:inline-size;
+ --tx:var(--primary-text-color,#191919);--mu:var(--secondary-text-color,#666);--sf:var(--ha-card-background,var(--card-background-color,#fff));
+ --hl:var(--divider-color,rgba(127,127,127,.22));--fill:color-mix(in srgb,var(--tx) 4.5%,transparent);--fill2:color-mix(in srgb,var(--tx) 10%,transparent);
+ --s1:#257de0;--s2:#f47230;--s3:#00b894;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--ac:var(--primary-color,#257de0);--ease:cubic-bezier(.2,.8,.2,1)}
+:host(.dark){--s1:#338ced;--s2:#e76624;--s3:#00a888}
+*{box-sizing:border-box}
+ha-card,dialog{color:var(--tx);font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums}
+ha-card{display:block;padding:28px;height:100%;border-radius:var(--fritz-card-radius,28px);border:0;box-shadow:0 1px 2px rgba(0,0,0,.05),0 10px 30px -12px rgba(0,0,0,.14)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent}
+button:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cap{font-size:13.5px;color:var(--mu)}.k1{color:var(--s1)}.k2{color:var(--s2)}.k3{color:var(--s3)}.sp{flex:1}
+.hd{display:flex;align-items:center;gap:12px 16px;margin-bottom:26px;flex-wrap:wrap}.hd h2{font-size:22px;font-weight:650;letter-spacing:-.015em;margin:0;line-height:1.2}.hd .cap{margin-top:3px}
+.sec{margin-top:34px}.sec>h3{font-size:16px;font-weight:620;margin:0 0 14px;display:flex;align-items:center;gap:10px;min-height:24px}.sec>h3 .cap{font-weight:400;margin-left:auto}
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;font-weight:560;padding:6px 14px 6px 9px;border-radius:99px;background:var(--fill);white-space:nowrap}.pill .i{width:17px;height:17px;stroke-width:2.2;color:var(--mu)}
+.pill.good{background:color-mix(in srgb,var(--good) 13%,transparent)}.pill.warn{background:color-mix(in srgb,var(--warn) 20%,transparent)}.pill.crit{background:color-mix(in srgb,var(--crit) 14%,transparent)}
+.pill.good .i,.c-good{color:var(--good)}.pill.warn .i,.c-warn{color:color-mix(in srgb,var(--warn) 78%,var(--tx))}.pill.crit .i,.c-crit{color:var(--crit)}.c-none{color:var(--mu)}
+.tiles{display:flex;flex-wrap:wrap;gap:12px}.tiles>*{flex:1 1 142px}
+.tile{background:var(--fill);border-radius:20px;padding:17px 18px;min-width:0;overflow-wrap:anywhere}.tile .cap{display:block;margin-bottom:3px}.tile b{font-size:18px;font-weight:620;letter-spacing:-.01em;line-height:1.3}.tile small{display:block;font-size:13px;color:var(--mu);margin-top:2px}.tile.mac b{font-size:13.5px!important;white-space:nowrap}.tile.sm b{font-size:15.5px;letter-spacing:0}.aps>*{flex-basis:220px!important}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 20px;border-radius:99px;background:var(--fill);font-weight:570;font-size:14.5px;text-decoration:none;color:inherit;transition:background .2s,transform .2s}.btn:hover{background:var(--fill2)}.btn:active{transform:scale(.97)}.btn.arm{background:var(--crit);color:#fff}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -28px;padding:3px 28px;scroll-snap-type:x proximity}.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:42px;padding:9px 17px;border-radius:99px;background:var(--fill);font-weight:560;font-size:14px;color:var(--mu);white-space:nowrap;transition:background .2s,color .2s}.chip:hover{background:var(--fill2)}.chip[aria-pressed=true]{background:var(--tx);color:var(--sf)}.chip span{opacity:.65;margin-left:5px;font-weight:450}
+.seg{display:inline-flex;background:var(--fill);border-radius:99px;padding:4px}.seg button{padding:7px 14px;min-height:36px;border-radius:99px;font-size:13.5px;color:var(--mu);font-weight:560;white-space:nowrap}.seg button[aria-pressed=true]{background:var(--sf);color:var(--tx);box-shadow:0 1px 5px rgba(0,0,0,.16)}
+:host(.dark) .seg button[aria-pressed=true]{background:var(--fill2)}
+.flows{display:grid;grid-template-columns:1fr 1fr;gap:28px}.flow .lb{display:flex;align-items:center;gap:8px;font-size:14.5px}.flow .lb .t{color:var(--mu)}
+.big{font-size:44px;font-weight:640;letter-spacing:-.035em;line-height:1.1;white-space:nowrap;margin-top:4px}.big small{font-size:15px;font-weight:500;color:var(--mu);letter-spacing:0;margin-left:6px}
+.spark{width:100%;height:58px;display:block;margin:12px 0 14px}.ln{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}.ar{fill:currentColor;opacity:.13;stroke:none}
+.meter{height:8px;border-radius:8px;background:var(--fill2);overflow:hidden;margin:0 0 8px}.meter i{display:block;height:100%;border-radius:8px;background:currentColor;transition:width .8s var(--ease)}
+.hero{display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr);gap:36px;align-items:center}.hero svg{width:100%;display:block}.ring{fill:none;stroke-width:13;stroke-linecap:round}.ring.bg{stroke:var(--fill2)}.ring.fg{stroke:currentColor;transition:stroke-dasharray 1s var(--ease)}
+.hero h2{font-size:32px;line-height:1.12;font-weight:660;letter-spacing:-.028em;margin:0 0 6px;text-wrap:balance}
+.legend{display:flex;flex-wrap:wrap;gap:14px 30px;margin-top:22px}.legend div{display:flex;gap:10px}.legend i{width:10px;height:10px;border-radius:50%;background:currentColor;margin-top:7px;flex:none}.legend b{display:block;font-size:20px;font-weight:630;color:var(--tx);line-height:1.2}
+.fd{display:flex;gap:16px;padding:18px;border-radius:20px;background:var(--fill)}.fd+.fd{margin-top:10px}.fd b{font-weight:610;display:block;margin-bottom:3px}.fd>.i{width:24px;height:24px}
+.plot{position:relative;touch-action:pan-y;min-height:230px}.plot svg{display:block}.grid{stroke:var(--hl);stroke-width:1}.ax{fill:var(--mu);font-size:12px}
+.tip{position:absolute;inset:0;pointer-events:none}.tip i{position:absolute;top:8px;bottom:26px;width:1px;background:var(--mu)}.tip div{position:absolute;top:0;background:var(--sf);border-radius:14px;padding:10px 14px;font-size:13.5px;white-space:nowrap;box-shadow:0 6px 24px rgba(0,0,0,.22)}
+.lg{display:flex;gap:22px;font-size:13.5px;color:var(--mu);margin:0 0 14px}.key{display:inline-block;width:9px;height:9px;border-radius:50%;background:currentColor;margin-right:8px}
+.cols{display:flex;align-items:flex-end;gap:10px;height:150px}.col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;height:100%;min-width:0;font-size:12.5px;color:var(--mu)}.col .st{width:100%;max-width:34px;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;flex:1;min-height:0}.col .st i{display:block;background:currentColor;min-height:3px;border-radius:3px}.col .st i:first-child{border-radius:8px 8px 3px 3px}.col b{font-weight:560;color:var(--tx);font-size:12.5px;white-space:nowrap}
+.hours{display:flex;align-items:flex-end;gap:3px;height:120px}.hours i{flex:1;border-radius:5px 5px 2px 2px;background:var(--fill2);min-height:4px}.hours i.on{background:var(--s1)}.hx{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mu);margin-top:8px}
+.scale .tr{position:relative;display:flex;gap:3px;height:8px;margin:14px 0 6px}.scale .tr i{border-radius:4px;opacity:.38}.scale .tr .p{position:absolute;top:-5px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--tx);border:4px solid var(--sf);box-shadow:0 1px 5px rgba(0,0,0,.35);opacity:1;transition:left .8s var(--ease)}
+.b-good{background:var(--good)}.b-warn{background:var(--warn)}.b-crit{background:var(--crit)}.b-none{background:var(--mu)}
+.week{display:flex;gap:6px}.week div{flex:1;text-align:center;font-size:12.5px;color:var(--mu);min-width:0}.week i{display:flex;align-items:center;justify-content:center;height:46px;border-radius:14px;background:color-mix(in srgb,var(--good) 15%,transparent);margin-bottom:7px;font-style:normal;font-weight:620;color:var(--tx);font-size:15px}.week i.w{background:color-mix(in srgb,var(--warn) 28%,transparent)}.week i.c{background:color-mix(in srgb,var(--crit) 24%,transparent)}.week i.n{background:var(--fill)}
+.split{display:grid;grid-template-columns:minmax(0,1fr);gap:30px;margin-top:24px}.orbit{width:100%;max-width:400px;margin:0 auto;display:block;overflow:visible}.orbit .o{fill:none;stroke:var(--hl);stroke-width:1.2}.orbit .ot{fill:var(--mu);font-size:11.5px;text-anchor:middle}.orbit .bgt{stroke:var(--sf);stroke-width:7;paint-order:stroke;stroke-linejoin:round}
+.dot{cursor:pointer;outline:none}.dot circle{stroke-width:2;stroke:currentColor;fill:color-mix(in srgb,currentColor 17%,var(--sf));transition:r .2s var(--ease)}.dot text{fill:var(--tx);font-size:10.5px;font-weight:620;text-anchor:middle;pointer-events:none}.dot:focus-visible circle{stroke-width:4}
+.orbit .ctr{fill:var(--tx)}.orbit .ctt{fill:var(--sf);font-size:20px;font-weight:660;text-anchor:middle}
+.devs{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:10px;align-content:start}
+.dev{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:20px;background:var(--fill);min-height:72px;min-width:0;width:100%;transition:background .2s,transform .2s}.dev:hover{background:var(--fill2)}.dev:active{transform:scale(.985)}.dev .m{flex:1;min-width:0}.dev .m b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dev .m .cap{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dev.off{opacity:.6}
+.score{font-size:19px;font-weight:640;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;background:color-mix(in srgb,currentColor 15%,transparent)}.score span{color:var(--tx);font-size:16px}
+.bars{width:25px;height:19px;flex:none}.bars rect{fill:var(--fill2)}.bars.good .on{fill:var(--good)}.bars.warn .on{fill:var(--warn)}.bars.crit .on{fill:var(--crit)}
+input[type=search]{font:inherit;font-size:16px;color:inherit;background:var(--fill);border:0;border-radius:99px;padding:12px 20px;min-height:48px;width:100%;margin:12px 0 0;-webkit-appearance:none;appearance:none}input::placeholder{color:var(--mu)}
+.tgs{display:flex;flex-wrap:wrap;gap:12px}.tgs>*{flex:1 1 158px}.tgs.w>*{flex-basis:230px}
+.tg{display:flex;flex-direction:column;gap:18px;padding:18px;border-radius:22px;background:var(--fill);min-height:124px;justify-content:space-between;min-width:0;width:100%;transition:background .25s,transform .2s}.tg:active{transform:scale(.98)}.tg .i{width:25px;height:25px;color:var(--mu)}.tg b{display:block;font-weight:600;overflow-wrap:anywhere;line-height:1.3}.tg[aria-checked=true]{background:color-mix(in srgb,var(--ac) 17%,transparent)}.tg[aria-checked=true] .i{color:var(--ac)}.tg.arm{background:color-mix(in srgb,var(--crit) 20%,transparent)}.tg.arm .cap{color:var(--tx);font-weight:600}.tg:disabled{opacity:.45;cursor:default}
+.tg.rw{flex-direction:row;align-items:center;min-height:68px;gap:14px;justify-content:flex-start;padding:14px 18px}
+.tl{position:relative;height:24px;border-radius:8px;background:var(--fill2);overflow:hidden}.tl i{position:absolute;top:0;bottom:0;background:var(--s1)}.tl.lan i{background:var(--s3)}
+.feed{position:relative;padding-left:30px}.feed::before{content:"";position:absolute;left:8px;top:12px;bottom:12px;width:2px;border-radius:2px;background:var(--fill2)}.ev{position:relative;padding:9px 0;display:flex;gap:14px;align-items:baseline}.ev::before{content:"";position:absolute;left:-27px;top:15px;width:10px;height:10px;border-radius:50%;background:var(--mu);box-shadow:0 0 0 4px var(--sf)}.ev.good::before{background:var(--good)}.ev.warn::before{background:var(--warn)}.ev.crit::before{background:var(--crit)}.ev .cap{margin-left:auto;white-space:nowrap}
+.note{background:var(--fill);border-radius:20px;padding:16px 18px;font-size:14px;color:var(--mu);margin:16px 0 0}.note b{color:var(--tx)}
+.qr{background:#fff;border-radius:22px;padding:16px;width:230px;max-width:100%;display:block;margin:20px auto 0}.empty{text-align:center;color:var(--mu);padding:44px 12px}
+.unit+.unit{margin-top:36px}.unit .t{display:flex;align-items:center;gap:16px;margin-bottom:18px}.unit .t>.i{width:34px;height:34px;color:var(--ac);stroke-width:1.5}.unit .t b{font-size:18px;font-weight:620}.unit .btns{margin-top:16px}
+dialog{border:0;padding:30px;width:min(560px,calc(100vw - 32px));max-height:min(86vh,900px);border-radius:30px;background:var(--card-background-color,var(--sf));box-shadow:0 30px 90px rgba(0,0,0,.4);overflow:auto;overscroll-behavior:contain}dialog::backdrop{background:rgba(0,0,0,.5);backdrop-filter:blur(5px)}
+dialog[open]{animation:in .32s var(--ease)}@keyframes in{from{opacity:0;transform:translateY(26px)}}dialog .hd{flex-wrap:nowrap;align-items:flex-start;position:sticky;top:-30px;z-index:2;background:inherit;margin:-30px -30px 0;padding:30px 30px 20px}dialog .hd>div{min-width:0;overflow-wrap:anywhere}.x{width:44px;height:44px;border-radius:50%;background:var(--fill);display:flex;align-items:center;justify-content:center;flex:none}
+.visit{padding:16px 18px;border-radius:20px;background:var(--fill)}.visit+.visit{margin-top:10px}.visit .h{display:flex;gap:12px;align-items:baseline}.visit .h b{font-weight:600}.visit .h .cap{margin-left:auto;white-space:nowrap}.visit .s{display:flex;gap:10px;font-size:14px;margin-top:7px;align-items:baseline}.visit .s i{width:8px;height:8px;border-radius:50%;background:var(--s3);flex:none;align-self:center}.visit .s .cap{margin-left:auto;white-space:nowrap}
+.edit{display:flex;gap:10px;flex-wrap:wrap}.edit input{font:inherit;font-size:16px;color:inherit;background:var(--fill);border:0;border-radius:99px;padding:11px 20px;min-height:48px;flex:1 1 180px;min-width:0}.btn.pri{background:var(--tx);color:var(--sf)}.btn:disabled{opacity:.4;cursor:default}
+.chk{width:26px;height:26px;border-radius:9px;border:2px solid var(--mu);flex:none;display:flex;align-items:center;justify-content:center;color:transparent}.chk .i{width:18px;height:18px;stroke-width:3}.dev[aria-checked=true] .chk{background:var(--ac);border-color:var(--ac);color:#fff}.dev[aria-checked=true]{background:color-mix(in srgb,var(--ac) 14%,transparent)}
+.dev .m .cap.wr{white-space:normal}.tagq{width:44px;height:44px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--warn) 22%,transparent)}.tagq.k{background:var(--fill2)}
+ul{margin:0;padding-left:20px}li{margin:8px 0}
+@container (min-width:760px){.split.duo{grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:44px;align-items:start}}
+@container (max-width:520px){ha-card{padding:22px 20px}.chips{margin:0 -20px;padding:3px 20px}.big{font-size:34px}.big small{display:block;margin:2px 0 0;font-size:14px}.flows{gap:20px}.hero{grid-template-columns:1fr;gap:26px}.hero>svg{max-width:210px;margin:0 auto}.hero h2{font-size:28px}.hd .seg{width:100%}.hd .seg button{flex:1;text-align:center;padding:7px 4px}.tgs{gap:10px}.tgs>*{flex-basis:calc(50% - 5px)}.tgs.w>*{flex-basis:100%}.legend{justify-content:space-between;gap:14px}.tiles{gap:10px}.tiles>*{flex-basis:calc(50% - 5px)}.tile{padding:15px 16px}}
+@media (max-width:600px){dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:30px 30px 0 0;padding:26px 22px calc(26px + env(safe-area-inset-bottom))}dialog .hd{top:-26px;margin:-26px -22px 0;padding:26px 22px 18px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
+
+  /* ───────────── Basisklasse ───────────── */
+  const FORM_LABEL = { title: 'Titel', box: 'FRITZ!Box (leer = automatisch)', hide_ip: 'Öffentliche IP-Adresse verbergen', hours: 'Zeitraum beim Öffnen', group_by: 'Gruppieren nach', signal_ok: 'Signal gut ab (dBm)', signal_weak: 'Signal schwach unter (dBm)', short_drop: 'Als Aussetzer zählen: offline kürzer als (Min.)', sections: 'Bereiche', ignore: 'Diese Geräte nicht auswerten', tariff_down: 'Gebuchter Download', tariff_up: 'Gebuchter Upload', vendor_lookup: 'Herstellerliste aus dem Internet laden' };
+  const num_ = (min, max, u) => ({ number: { min, max, mode: 'box', unit_of_measurement: u } });
+  const opts = (o, multiple = false) => ({ select: { multiple, mode: 'dropdown', options: Object.entries(o).map(([value, label]) => ({ value, label })) } });
+  const THRESH = [{ name: 'signal_ok', selector: num_(-90, -40, 'dBm') }, { name: 'signal_weak', selector: num_(-95, -50, 'dBm') }];
+  const JUDGE = [...THRESH, { name: 'short_drop', selector: num_(5, 240, 'Min.') }, { name: 'ignore', selector: { entity: { multiple: true, filter: { integration: 'fritz', domain: 'device_tracker' } } } }];
+  const tile = (l, v, sub = '', c = '') => v == null || v === '' ? '' : `<div class="tile ${c}"><span class="cap">${l}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const sec = (t, body, right = '') => body ? `<div class="sec"><h3>${t}${right ? `<span class="cap">${right}</span>` : ''}</h3>${body}</div>` : '';
+  const kindT = (c) => c.kind === 'wlan' ? 'WLAN' : c.kind === 'lan' ? 'LAN' : '';
+
+  class Card extends HTMLElement {
+    static form = [];
+    static getConfigForm() {
+      return {
+        schema: [{ name: 'title', selector: { text: {} } }, { name: 'box', selector: { device: { filter: { integration: 'fritz' }, entity: { domain: 'button', device_class: 'restart' } } } }, ...this.form, ...(this.prototype.vendors ? [{ name: 'vendor_lookup', default: true, selector: { boolean: {} } }] : [])],
+        computeLabel: (s) => FORM_LABEL[s.name],
+      };
+    }
+    static getStubConfig() { return {}; }
+    constructor() {
+      super(); this.attachShadow({ mode: 'open' });
+      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card></ha-card><dialog></dialog>`;
+      this.root = this.shadowRoot.querySelector('ha-card'); this.dlg = this.shadowRoot.querySelector('dialog');
+      this.ui = {}; this.data = null; this.w = 0;
+      const hit = (e) => { const el = e.target.closest?.('[data-act]'); if (el && !el.disabled) this.act(el.dataset.act, el.dataset.v, el); };
+      this.shadowRoot.addEventListener('click', (e) => { if (e.target === this.dlg) this.dlg.close(); else hit(e); });
+      this.shadowRoot.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('g[data-act]')) { e.preventDefault(); hit(e); } });
+      this.shadowRoot.addEventListener('input', (e) => { if (e.target.type === 'search') { this.ui.q = e.target.value; this.draw(); } });
+      this.dlg.addEventListener('close', () => { this.ui.sheet = null; });
+      this.shadowRoot.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.name === 'nm') this.act('rename', this.ui.sheet); });
+      this.redraw = () => this.draw();
+    }
+    setConfig(c) { this.cfg = { ...c }; this.init?.(); this.data = null; this.err = null; this.loaded = 0; this.busy = false; this.tok = null; this.sig = null; if (this._hass) this.hass = this._hass; }
+    connectedCallback() {
+      this.ro ??= new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w && w !== this.w) { this.w = w; this.draw(); } });
+      oui.subs.add(this.redraw); this.ro.observe(this.root); this.timer = setInterval(() => { this.draw(); this.maybeLoad(); }, MIN); this.maybeLoad();
+    }
+    disconnectedCallback() { oui.subs.delete(this.redraw); this.ro?.disconnect(); clearInterval(this.timer); clearTimeout(this.armT); }
+    getCardSize() { return 8; }
+    getGridOptions() { return { columns: 12, min_columns: 6 }; }
+    set hass(h) {
+      this._hass = h; if (!this.cfg) return;
+      this.classList.toggle('dark', !!h.themes?.darkMode);
+      this.m = discover(h);
+      this.box = (this.cfg.box && this.m.nodes.find((n) => n.id === this.cfg.box)) || this.m.nodes[0];
+      // Nur neu zeichnen, wenn sich eine FRITZ!-Entität geändert hat
+      const sig = [...this.m.nodes, ...this.m.clients].flatMap((x) => x.all.map((e) => h.states[e.id]));
+      const reg = this.regD !== h.devices || this.regE !== h.entities; this.regD = h.devices; this.regE = h.entities;
+      if (reg && this.cfg.vendor_lookup !== false && this.vendors) loadVendors(this.m.clients.map((c) => h.states[c.r.tracker]?.attributes.mac).filter(Boolean));
+      if (reg || !this.sig || sig.length !== this.sig.length || sig.some((s, i) => s !== this.sig[i])) { this.sig = sig; this.draw(); }
+      this.maybeLoad();
+    }
+    get hass() { return this._hass; }
+    get admin() { return this.hass.user?.is_admin !== false; }
+    who(c) { return identity(this.hass, c); }
+    st(role, node = this.box) { return this.hass.states[node?.r[role]]; }
+    every() { return 10 * MIN; }
+    clients() { const ig = this.cfg.ignore || []; return clientList(this.hass, this.m).filter((c) => !ig.includes(c.tracker)); }
+    insight(hours = 24) { return insight(this.hass, this.clients(), hours, this.cfg.short_drop ?? 30); }
+    maybeLoad(force) {
+      if (!this.load || !this.isConnected || !this.box || !this._hass) return;
+      if (!force && (this.busy || Date.now() - (this.loaded || 0) < this.every())) return;
+      const tok = this.tok = Symbol(); this.busy = true; this.loaded = Date.now();
+      this.load().then((d) => { if (tok === this.tok) { this.data = d; this.err = null; } })
+        .catch((e) => { if (tok === this.tok) { this.err = e?.message || String(e); this.loaded = Date.now() - this.every() + MIN; } })
+        .finally(() => { if (tok === this.tok) { this.busy = false; this.draw(); } });
+    }
+    head(title, right = '', sub = '') { return `<div class="hd"><div><h2>${esc(this.cfg.title || title)}</h2>${sub ? `<div class="cap">${sub}</div>` : ''}</div><span class="sp"></span>${right}</div>`; }
+    note(t) { return `<div class="note">${t}</div>`; }
+    wait(t = 'Verlauf wird geladen …') { return this.err ? this.note(`Verlauf konnte nicht geladen werden: ${esc(this.err)}`) : `<div class="empty">${t}</div>`; }
+    failNote() { return this.fail ? this.note(`Das hat nicht geklappt: ${esc(this.fail)}`) : ''; }
+    seg(act, cur, o) { return `<div class="seg" role="group">${Object.entries(o).map(([v, l]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === v}">${l}</button>`).join('')}</div>`; }
+    chips(act, cur, list) { return `<div class="chips" role="group">${list.map(([v, l, n]) => `<button class="chip" data-k="${act}-${esc(v)}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${cur === v}">${esc(l)}${n != null ? `<span>${n}</span>` : ''}</button>`).join('')}</div>`; }
+    armBtn(id, ic, label, ask) { return id ? `<button class="btn ${this.ui.arm === id ? 'arm' : ''}" data-k="${id}" data-act="press" data-v="${id}">${icon(ic)}${this.ui.arm === id ? ask : label}</button>` : ''; }
+    draw() {
+      if (!this._hass || !this.cfg) return;
+      let html;
+      if (!this.box) html = `${this.head('FRITZ!Box')}<div class="empty">Keine Entitäten der Integration „FRITZ!Box Tools“ gefunden.<br>Prüfe unter Einstellungen → Geräte &amp; Dienste, ob sie eingerichtet ist.</div>`;
+      else { try { html = this.html(); } catch (e) { console.error('fritzbox-cards', e); html = `<div class="empty">Fehler beim Zeichnen: ${esc(e.message)}</div>`; } }
+      this.put(this.root, html); this.after?.();
+      const c = this.ui.sheet && this.box && clientList(this.hass, this.m).find((x) => x.key === this.ui.sheet);
+      if (c) { this.put(this.dlg, this.sheet(c)); if (!this.dlg.open && this.isConnected) this.dlg.showModal(); } else if (this.dlg.open) this.dlg.close();
+    }
+    put(el, html) { const t = document.createElement('template'); t.innerHTML = html; patch(el, t.content); }
+    arm(id) {
+      clearTimeout(this.armT);
+      if (this.ui.arm === id) { this.ui.arm = null; return true; }
+      this.ui.arm = id; this.armT = setTimeout(() => { this.ui.arm = null; this.draw(); }, 4000); return false;
+    }
+    call(dom, srv, id) { this.fail = null; Promise.resolve(this.hass.callService(dom, srv, { entity_id: id })).catch((e) => { this.fail = e?.message || String(e); this.draw(); }); }
+    act(a, v) {
+      if (a === 'more') { this.dlg.close(); this.ui.sheet = null; this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: v } })); }
+      else if (a === 'close') this.ui.sheet = null;
+      else if (a === 'press') { if (this.arm(v)) this.call('button', 'press', v); }
+      else if (a === 'wol') { this.call('button', 'press', v); this.ui.sent = v; }
+      else if (a === 'toggle') { const on = this.hass.states[v]?.state === 'on'; if (!on || this.arm(v)) this.call('switch', on ? 'turn_off' : 'turn_on', v); }
+      else if (a === 'flip') this.ui[v] = !this.ui[v];
+      else if (a === 'range') { this.ui.range = Number(v); this.data = null; this.draw(); this.maybeLoad(true); return; }
+      else if (a === 'rename') { const n = this.shadowRoot.querySelector('input[name=nm]')?.value.trim(); this.ws({ type: 'config/device_registry/update', device_id: v, name_by_user: n || null }, 'name'); return; }
+      else if (a === 'known') { this.markKnown(v); return; }
+      else if (a === 'days') { this.ui.days = Number(v); this.loadVisits(); }
+      else if (a === 'sheet') { this.ui.sheet = v; this.ui.done = null; this.fail = null; this.ui.days = 7; if (this.cfg.vendor_lookup !== false) loadVendors(clientList(this.hass, this.m).map((c) => c.mac)); this.loadVisits(); this.dlg.scrollTop = 0; if (!this.data?.D) this.insight().then((D) => { this.sheetD = D; this.draw(); }).catch(() => {}); }
+      else this.ui[a] = v;
+      this.draw();
+    }
+    async ws(msg, done) { this.fail = null; try { const r = await this.hass.callWS(msg); this.ui.done = done; this.draw(); return r ?? true; } catch (e) { this.fail = e?.message || String(e); this.draw(); return null; } }
+    // Das Label „Bekannt“ liegt in Home Assistant und gilt damit auf allen Geräten und in Automationen
+    async markKnown(key) {
+      const d = this.hass.devices?.[key]; if (!d) return;
+      const all = await this.ws({ type: 'config/label_registry/list' }); if (!all) return;
+      let l = all.find((x) => x.name === KNOWN); if (!l) l = await this.ws({ type: 'config/label_registry/create', name: KNOWN, icon: 'mdi:check-decagram', color: 'green' }); if (!l) return; knownLabel = l.label_id;
+      const cur = d.labels || [];
+      await this.ws({ type: 'config/device_registry/update', device_id: key, labels: cur.includes(l.label_id) ? cur.filter((x) => x !== l.label_id) : [...cur, l.label_id] }, 'known');
+    }
+    loadVisits() {
+      const k = this.ui.sheet, n = this.ui.days || 7, c = clientList(this.hass, this.m).find((x) => x.key === k); this.vis = null; if (!c) return;
+      visits(this.hass, c, n).then((d) => ({ d }), (e) => ({ err: e?.message || String(e) })).then((x) => { if (this.ui.sheet === k && (this.ui.days || 7) === n) { this.vis = x; this.draw(); } });
+    }
+    visitList(c) {
+      const x = this.vis, n = this.ui.days || 7, sg = this.seg('days', n, { 1: '24 Std.', 7: '7 Tage', 30: '30 Tage' });
+      const day = (t) => { const a = new Date(t), d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d === 0 ? 'Heute' : d === 1 ? 'Gestern' : a.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
+      const span = (v) => `${v.a <= Date.now() - n * DAY + MIN ? 'Schon vor' : ''} ${day(v.a)} ${fTime(v.a)} ${v.open ? 'bis jetzt' : `bis ${day(v.b) === day(v.a) ? '' : day(v.b) + ' '}${fTime(v.b)}`}`.trim();
+      let b;
+      if (!x) b = '<div class="empty">Verlauf wird gelesen …</div>';
+      else if (x.err) b = this.note(`Verlauf konnte nicht geladen werden: ${esc(x.err)}`);
+      else {
+        const d = x.d;
+        b = `${d.V.length ? `<div class="tiles" style="margin-bottom:12px">${tile('Online insgesamt', fDur(d.total), plural(d.V.length + d.more, 'Verbindung', 'Verbindungen'))}${d.ap.length ? tile('Meist verbunden über', esc(d.ap[0][0]), d.ap.length > 1 ? `auch ${esc(d.ap.slice(1).map((q) => q[0]).join(', '))}` : '') : ''}</div>${d.V.slice(0, this.ui.allv ? 15 : 5).map((v) => `<div class="visit"><div class="h"><b>${esc(span(v))}</b><span class="cap">${fDur(v.b - v.a)}</span></div>${v.seg.slice().reverse().slice(0, this.ui.allv ? 40 : 6).map((s) => `<div class="s"><i></i><span>${esc(s.ap)}${s.ssid ? ` <span class="cap" style="margin:0">${esc(s.ssid)}</span>` : ''}</span>${v.seg.length > 1 ? `<span class="cap">ab ${new Date(v.a).toDateString() !== new Date(v.b).toDateString() ? `${day(s.a)} ` : ''}${fTime(s.a)}</span>` : ''}</div>`).join('') + (!this.ui.allv && v.seg.length > 6 ? `<div class="cap" style="margin-top:8px">und ${v.seg.length - 6} frühere Wechsel</div>` : '') || '<div class="cap" style="margin-top:6px">Zugangspunkt nicht aufgezeichnet</div>'}</div>`).join('')}` : `<div class="cap">${d.empty ? 'Für dieses Gerät ist nichts aufgezeichnet.' : 'In diesem Zeitraum war das Gerät nie online.'}</div>`}
+          ${d.V.length > 5 || d.V.some((v) => v.seg.length > 6) ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="allv">${this.ui.allv ? 'Weniger anzeigen' : 'Mehr anzeigen'}</button></div>` : ''}${this.ui.allv && d.more ? `<div class="cap" style="margin-top:12px">Ältere Verbindungen: ${d.more}. Alle zeigt „Verlauf öffnen“.</div>` : ''}
+          ${d.V.some((v) => v.seg.length > 1) ? '<div class="cap" style="margin-top:12px">Der Zugangspunkt wird stichprobenartig gelesen. Wechselzeiten sind ungefähr, sehr kurze Wechsel können fehlen.</div>' : ''}
+          ${d.from ? `<div class="cap" style="margin-top:12px">Die Aufzeichnung beginnt am ${fDate(d.from)}. Home Assistant hebt den Verlauf normalerweise 10 Tage auf.</div>` : ''}`;
+      }
+      return `<div class="sec"><h3>Wann und wo verbunden</h3><div style="margin:-2px 0 14px">${sg}</div>${b}</div>`;
+    }
+    ident(c) {
+      const i = this.who(c), can = this.admin && this.hass.devices?.[c.key];
+      return `${sec('Was ist das?', `<div class="tiles">${tile('Hersteller', esc(i.maker || (i.random ? 'Nicht erkennbar' : oui.busy ? 'Wird geladen …' : 'Unbekannt')))}${i.hint ? tile(i.sure ? 'Modell' : 'Vermutlich', esc(i.hint)) : ''}${i.born ? tile('In Home Assistant seit', fDate(i.born)) : ''}</div>${i.random ? this.note('Das Gerät nutzt eine <b>zufällige MAC-Adresse</b>. Das machen vor allem Smartphones, Tablets und Notebooks. Ein Hersteller lässt sich daraus nicht ableiten, und nach einem Wechsel erscheint es als neues Gerät.') : ''}
+        ${can ? `<div class="edit" style="margin-top:14px"><input name="nm" data-k="nm-${esc(c.key)}" value="${esc(c.name)}" aria-label="Name in Home Assistant" autocomplete="off"><button class="btn" data-act="rename" data-v="${esc(c.key)}">${this.ui.done === 'name' ? 'Gespeichert' : 'Umbenennen'}</button><button class="btn" data-act="known" data-v="${esc(c.key)}">${icon(i.marked ? 'ok' : 'user')}${i.marked ? 'Bekannt' : 'Als bekannt markieren'}</button></div>` : ''}`, i.known ? 'bekannt' : i.unclear ? 'noch nicht zugeordnet' : '')}`;
+    }
+    toggle(id, name, sub, ic, row = '') {
+      const s = this.hass.states[id]?.state, armed = this.ui.arm === id;
+      return `<button class="tg ${row} ${armed ? 'arm' : ''}" data-k="t-${id}" role="switch" aria-checked="${s === 'on'}" data-act="toggle" data-v="${id}" ${bad(s) ? 'disabled' : ''}>${icon(ic)}<span><b>${esc(name)}</b><span class="cap">${armed ? 'Zum Ausschalten nochmal tippen' : `${s === 'on' ? 'An' : s === 'off' ? 'Aus' : 'Nicht verfügbar'}${sub ? ` · ${esc(sub)}` : ''}`}</span></span></button>`;
+    }
+    dev(c, sub, right, left = '') { return `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}">${left}<span class="m"><b>${esc(c.name)}</b><span class="cap">${esc(sub)}</span></span>${right}</button>`; }
+    // Detailfenster für ein Gerät, von mehreren Karten genutzt
+    sheet(c) {
+      const D = this.data?.D || this.sheetD, h = D?.dev[c.key], a = h && assess(c, h, D.hours / 24, this.cfg), lv = c.online ? sigLevel(c.signal, this.cfg) : null, W = h && D.t1 - D.t0;
+      const sp = h ? spark(h.pts, 'k1', 300, 58, -95, -35) : '';
+      return `<div class="hd"><div><h2>${esc(c.name)}</h2><div class="cap">${esc([c.online ? 'Online' : 'Offline', kindT(c), c.ap !== UNKNOWN_AP && c.ap].filter(Boolean).join(' · '))}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="Schließen">${icon('x')}</button></div>
+      <div class="tiles">${lv ? tile('Signal', `${nf(c.signal)} dBm`, lv.t) : ''}${c.down != null || c.up != null ? tile('Linkrate', `↓ ${fRate(c.down)}`, `↑ ${fRate(c.up)}`) : c.maxDown != null ? tile('Linkrate maximal', fRate(c.maxDown)) : ''}${h ? tile('Heute online', fDur(h.today)) : ''}${!c.online && c.last ? tile('Zuletzt gesehen', `vor ${fDur(since(c.last))}`) : ''}${a ? tile('Bewertung', `${a.score} von 100`, a.why.length ? '' : a.blind ? 'Signal nicht gemessen' : 'keine Auffälligkeiten') : ''}</div>
+      ${this.ident(c)}${this.visitList(c)}
+      ${h ? sec(D.hours <= 24 ? 'Letzte 24 Stunden' : `Letzte ${D.hours / 24} Tage`, `<div class="tl ${c.kind}">${h.rows.map((r, i) => r.s !== 'home' ? '' : `<i style="left:${((r.t - D.t0) / W * 100).toFixed(2)}%;width:${(((h.rows[i + 1]?.t ?? D.t1) - r.t) / W * 100).toFixed(2)}%"></i>`).join('')}</div><div class="hx"><span>${fDate(D.t0)}</span><span>jetzt</span></div>`, `${nf(h.share)} % der Zeit`) : ''}
+      ${sp ? sec('Signalverlauf', `<div class="k1">${sp}</div>`, `${nf(h.min)} bis ${nf(h.max)} dBm`) : ''}
+      ${h?.drops.length ? sec('Aussetzer', `<div class="feed">${h.drops.slice(-4).reverse().map((d) => `<div class="ev warn"><span>${fDate(d.t)}</span><span class="cap">${fDur(d.dur)}</span></div>`).join('')}</div>`, h.drops.length > 4 ? `${h.drops.length} insgesamt` : '') : ''}
+      ${a?.tips.length ? sec('Was hilft', `<ul>${a.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`) : ''}
+      ${sec('Netzwerk', `<div class="tiles">${tile('IP-Adresse', esc(c.ip), '', 'sm')}${tile('WLAN-Name', esc(c.ssid), '', 'sm')}${tile('MAC-Adresse', esc(c.mac), '', 'sm mac')}${tile('Hostname', esc(c.host), '', 'sm')}</div>`)}
+      ${c.r.internet_access ? `<div class="sec">${this.toggle(c.r.internet_access, 'Internetzugang', '', 'globe', 'rw')}</div>` : ''}
+      <div class="btns"><button class="btn" data-act="more" data-v="${c.r.signal_strength || c.tracker}">${icon('chart')}Verlauf öffnen</button>${c.r.wake_on_lan ? `<button class="btn" data-act="wol" data-v="${c.r.wake_on_lan}">${icon('power')}${this.ui.sent === c.r.wake_on_lan ? 'Wecksignal gesendet' : 'Aufwecken'}</button>` : ''}</div>${this.failNote()}`;
+    }
+    // Befunde zu Anschluss und Zugangspunkten
+    findings(D, line, X) {
+      const F = [], add = (l, t, d) => F.push({ l, t, d }), ev = line.ev.filter((e) => !e.auto);
+      if (this.st('is_connected')?.state === 'off') add('crit', 'Das Internet ist getrennt', 'Prüfe Störungsmeldungen deines Anbieters und die Ereignisse in der FRITZ!Box.');
+      if (ev.length > 3) add(ev.length > 14 ? 'crit' : 'warn', `${nf(ev.length)} ungeplante Neuverbindungen in 7 Tagen`, 'Üblich ist höchstens eine pro Tag, und dann immer zur gleichen Zeit. Die Karte „Leitung“ zeigt die Zeitpunkte.');
+      const nm = [num(this.st('link_noise_margin_received')), num(this.st('link_noise_margin_sent'))].filter((v) => v != null), lo = Math.min(...nm);
+      if (nm.length && lo < 6) add(lo < 4 ? 'crit' : 'warn', `Störabstand der Leitung nur ${nf(lo, 1)} dB`, 'Unter 6 dB steigt das Risiko für Abbrüche. Prüfe TAE-Dose und Kabel, danach sprich den Anbieter an.');
+      if (D.net.length) { const l = D.net[D.net.length - 1]; add('warn', `${plural(D.net.length, 'Ausfall', 'Ausfälle')} mit vielen Geräten zugleich`, `Zuletzt ${fDate(l.t)} mit ${l.n} Geräten. Das passt zu Neustart, Kanalwechsel oder einem Problem am Zugangspunkt. Einzelnen Geräten wird das nicht angerechnet.`); }
+      apStats(X, this.cfg).filter((p) => p.weak >= 2 && p.weak / p.sn >= 0.3).forEach((p) => add('warn', `${p.ap}: ${p.weak} von ${p.sn} WLAN-Geräten mit schwachem Signal`, 'Der Zugangspunkt steht ungünstig, oder die Geräte hängen am falschen. Ändere den Standort oder ergänze einen Repeater.'));
+      const pk = peakHour(X); if (pk.clear) add('warn', `Aussetzer häufen sich zwischen ${pk.best} und ${(pk.best + 2) % 24} Uhr`, `${pk.val} von ${pk.sum} liegen in diesem Zeitfenster. Das spricht für etwas Regelmäßiges wie Zeitschaltung, Backup oder automatische Kanalwahl.`);
+      return F;
+    }
+    fd(F) { return F.map((f) => `<div class="fd">${icon({ crit: 'bad', warn: 'warn', good: 'ok' }[f.l], 'c-' + f.l)}<div><b>${esc(f.t)}</b><span class="cap">${esc(f.d)}</span></div></div>`).join(''); }
+  }
+
+  /* ───────────── 1 · Überblick ───────────── */
+  class Overview extends Card {
+    get vendors() { return true; }
+    static form = JUDGE;
+    async load() { const [D, line] = await Promise.all([this.insight(24), lineWeek(this.hass, this.box)]); return { D, line }; }
+    html() {
+      const con = this.st('is_connected'), on = this.clients().filter((c) => c.online), d = this.data;
+      const X = d ? judge(this.clients(), d.D, this.cfg) : [], F = d ? this.findings(d.D, d.line, X) : [], N = (k) => X.filter((x) => x.a.cls === k).length;
+      const nm = [num(this.st('link_noise_margin_received')), num(this.st('link_noise_margin_sent'))].filter((v) => v != null), un = d ? d.line.ev.filter((e) => !e.auto).length : 0;
+      const net = !con || bad(con.state) ? null : con.state !== 'on' ? 0 : Math.max(10, 100 - Math.min(45, un * 4) - (nm.length && Math.min(...nm) < 4 ? 25 : nm.length && Math.min(...nm) < 6 ? 8 : 0));
+      const sg = on.filter((c) => c.signal != null).map((c) => [0, 15, 60, 100, 100][sigLevel(c.signal, this.cfg).n]), wifi = sg.length ? avg(sg) : null;
+      const stab = X.length ? avg(X.map((x) => 100 - Math.min(100, Math.max(0, x.h.drops.length - 1) * 15))) : null;
+      const R = [['Internet', net, 'k1', 84], ['WLAN-Signal', wifi, 'k3', 66], ['Stabilität', stab, 'k2', 48]];
+      const title = con?.state === 'off' ? 'Kein Internet' : !d ? 'Dein Netz' : N('crit') ? `${plural(N('crit'), 'Gerät hat', 'Geräte haben')} Probleme` : F.length || N('warn') ? 'Läuft, mit kleinen Schwächen' : 'Dein Netz läuft rund';
+      const up = this.st('connection_uptime'), nw = newDevices(this.hass, this.m, this.box, this.clients());
+      const worst = X.filter((x) => x.a.cls === 'crit' || x.a.cls === 'warn');
+      return `<div class="hero"><svg viewBox="0 0 200 200" role="img" aria-label="${R.map(([l, v]) => `${l} ${v == null ? 'nicht gemessen' : nf(v) + ' Prozent'}`).join(', ')}">${R.map(([, v, k, r]) => { const c = 2 * Math.PI * r; return `<circle class="ring bg" cx="100" cy="100" r="${r}"/>${v == null ? '' : `<circle class="ring fg ${k}" cx="100" cy="100" r="${r}" transform="rotate(-90 100 100)" stroke-dasharray="${(c * Math.max(1, v) / 100).toFixed(1)} ${c.toFixed(1)}"/>`}`; }).join('')}</svg>
+      <div><h2>${esc(this.cfg.title || title)}</h2><div class="cap">${esc(this.box.name)} · ${plural(on.length, 'Gerät', 'Geräte')} online</div><div class="legend">${R.map(([l, v, k]) => `<div class="${k}"><i></i><span><b>${v == null ? '–' : `${nf(v)} %`}</b><span class="cap">${l}</span></span></div>`).join('')}</div></div></div>
+      <div class="sec tiles">${tile('Download', fRate(mbit(this.st('kb_s_received'))))}${tile('Upload', fRate(mbit(this.st('kb_s_sent'))))}${up && !bad(up.state) ? tile('Verbunden seit', fDur(since(up.state))) : ''}${nw.length ? tile('Neu im Netz', plural(nw.length, 'Gerät', 'Geräte'), esc(this.who(nw[0].c).maker || nw[0].c.name)) : d?.line.avail != null ? tile('Verfügbarkeit', `${nf(d.line.avail, d.line.avail > 99.99 ? 0 : 2)} %`, 'letzte 7 Tage') : ''}</div>
+      ${!d ? this.wait('Verlauf wird ausgewertet …') : `${F.length ? sec('Das fällt auf', this.fd(F.slice(0, 2)), F.length > 2 ? `und ${F.length - 2} weitere in der Analyse` : '') : ''}
+      ${worst.length ? sec('Geräte im Blick', `<div class="devs">${worst.slice(0, 4).map((x) => this.dev(x.c, x.a.why.join(' · '), '', `<span class="score c-${x.a.cls}"><span>${x.a.score}</span></span>`)).join('')}</div>`, worst.length > 4 ? `${worst.length} insgesamt` : '') : ''}`}`;
+    }
+  }
+
+  /* ───────────── 2 · Internet ───────────── */
+  class Internet extends Card {
+    static form = [{ name: 'hide_ip', selector: { boolean: {} } }];
+    every() { return 2 * MIN; }
+    async load() {
+      const t1 = Date.now(), t0 = t1 - HOUR, d = this.box.r.kb_s_received, u = this.box.r.kb_s_sent, S = this.hass.states;
+      if (!d && !u) return {};
+      const h = await history(this.hass, [d, u], t0, t1);
+      return { d: buckets(h[d], t0, t1, 60, rateFactor(S[d])), u: buckets(h[u], t0, t1, 60, rateFactor(S[u])) };
+    }
+    flow(k, ic, label, role, maxRole, pts) {
+      const v = mbit(this.st(role)), max = mbit(this.st(maxRole)), [n, u] = rateParts(v), pct = v != null && max ? Math.min(100, v / max * 100) : null;
+      return `<div class="flow ${k}"><div class="lb">${icon(ic)}<span class="t">${label}</span></div><div class="big" style="color:var(--tx)">${n}<small>${u}</small></div>${pts ? spark(pts, k, 200, 58) : '<div class="spark"></div>'}
+        ${pct != null ? `<div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div><div class="cap">${nf(pct)} % von ${fRate(max)}</div>` : ''}</div>`;
+    }
+    ip(l, st) {
+      if (!st || bad(st.state)) return '';
+      return this.cfg.hide_ip && !this.ui.ip ? `<button class="tile" data-act="flip" data-v="ip"><span class="cap">${l}</span><b>Anzeigen</b></button>` : tile(l, esc(st.state), '', 'sm');
+    }
+    html() {
+      const c = this.st('is_connected'), l = this.st('is_linked'), up = this.st('connection_uptime'), type = this.st('connection_type');
+      const p = !c || bad(c.state) ? pill('', 'Status unbekannt') : c.state === 'on' ? pill('good', 'Verbunden') : pill('crit', l?.state === 'on' ? 'Leitung da, kein Internet' : 'Getrennt');
+      const has = this.box.r.kb_s_received || this.box.r.kb_s_sent;
+      return `${this.head('Internet', p, type && !bad(type.state) ? `über ${esc(type.state)}` : '')}
+      ${has ? `<div class="flows">${this.flow('k1', 'down', 'Download', 'kb_s_received', 'max_kb_s_received', this.data?.d)}${this.flow('k2', 'up', 'Upload', 'kb_s_sent', 'max_kb_s_sent', this.data?.u)}</div>` : this.note('Diese FRITZ!Box liefert keine Durchsatzwerte. Aktiviere dort „Statusinformationen über UPnP übertragen“.')}
+      <div class="sec tiles">${up && !bad(up.state) ? tile('Verbunden seit', fDur(since(up.state)), fDate(up.state)) : ''}${this.ip('IPv4', this.st('external_ip'))}${this.ip('IPv6', this.st('external_ipv6'))}</div>
+      <div class="btns">${this.armBtn(this.box.r.reconnect, 'refresh', 'Neu verbinden', 'Internet kurz trennen?')}</div>${this.failNote()}`;
+    }
+  }
+
+  /* ───────────── 3 · Datenverkehr ───────────── */
+  class Traffic extends Card {
+    static form = [{ name: 'hours', selector: opts({ 1: '1 Stunde', 6: '6 Stunden', 24: '24 Stunden', 168: '7 Tage' }) }];
+    init() { this.ui.range = Number(this.cfg.hours) || 6; }
+    every() { return this.ui.range <= 6 ? MIN : 10 * MIN; }
+    async load() {
+      const S = this.hass.states, r = this.box.r, t1 = Date.now(), t0 = t1 - this.ui.range * HOUR, d = r.kb_s_received, u = r.kb_s_sent;
+      let D, U;
+      if (this.ui.range <= 24) {
+        const h = await history(this.hass, [d, u], t0, t1), n = 120;
+        D = buckets(h[d], t0, t1, n, rateFactor(S[d])); U = buckets(h[u], t0, t1, n, rateFactor(S[u]));
+      } else {
+        const s = await statistics(this.hass, [d, u], t0, 'hour', ['mean']);
+        const f = (id) => (s[id] || []).map((x) => [ms(x.start) + HOUR / 2, x.mean == null ? null : x.mean * rateFactor(S[id])]);
+        D = f(d); U = f(u); if (!D.length && !U.length) throw new Error('Noch keine Langzeitstatistik vorhanden');
+        if (D.length !== U.length && D.length) { const m = new Map(U); U = D.map(([t]) => [t, m.get(t) ?? null]); }
+      }
+      const vol = await shared(this.hass, `vol:${this.box.id}`, 9 * MIN, async () => {
+        const mid = new Date(); mid.setHours(0, 0, 0, 0); const m1 = new Date(mid.getFullYear(), mid.getMonth(), 1).getTime(), w = new Date(mid).setDate(mid.getDate() - 6);
+        const s = await statistics(this.hass, [r.gb_received, r.gb_sent], Math.min(m1, w), 'day', ['change']);
+        const map = (id) => new Map((s[id] || []).map((x) => [new Date(ms(x.start)).toDateString(), (x.change || 0) * sizeFactor(S[id])])), a = map(r.gb_received), b = map(r.gb_sent);
+        const day = (t) => { const k = new Date(t).toDateString(); return { t, d: a.get(k) ?? null, u: b.get(k) ?? null }; };
+        const week = [6, 5, 4, 3, 2, 1, 0].map((i) => day(new Date(mid).setDate(mid.getDate() - i))), month = [];
+        for (let t = new Date(m1); t <= mid; t.setDate(t.getDate() + 1)) month.push(day(t.getTime()));
+        const have = month.filter((x) => x.d != null || x.u != null), sum = have.reduce((q, x) => q + (x.d || 0) + (x.u || 0), 0), days = have.length - 1 + (Date.now() - mid) / DAY, len = new Date(mid.getFullYear(), mid.getMonth() + 1, 0).getDate();
+        return { week, sum, partial: have.length < month.length, avg: days > 1 ? sum / days : null, proj: days > 3 && have.length === month.length ? sum / days * len : null };
+      }).catch(() => null);
+      return { t0, t1, D, U, vol };
+    }
+    html() {
+      const d = this.data, rg = this.seg('range', this.ui.range, { 1: '1 Std.', 6: '6 Std.', 24: '24 Std.', 168: '7 Tage' });
+      if (!this.box.r.kb_s_received && !this.box.r.kb_s_sent) return this.head('Datenverkehr') + '<div class="empty">Keine Durchsatz-Sensoren vorhanden.</div>';
+      const vals = (p) => (p || []).map((q) => q[1]).filter((v) => v != null), mx = (p) => vals(p).length ? Math.max(...vals(p)) : null, V = d?.vol, wk = V?.week.some((x) => x.d != null) ? V.week : null;
+      const top = wk && Math.max(...wk.map((x) => (x.d || 0) + (x.u || 0)), 0.1), pk = this.ui.range > 24 ? 'Höchstes Stundenmittel' : 'Spitze';
+      return `${this.head('Datenverkehr', rg)}
+      <div class="lg"><span><span class="key k1"></span>Download</span><span><span class="key k2"></span>Upload</span><span class="sp"></span><span>Mbit/s</span></div>
+      <div class="plot">${d ? chart({ w: this.pw(), h: 230, t0: d.t0, t1: d.t1, long: this.ui.range > 24, series: [{ name: 'Download', c: 'k1', pts: d.D }, { name: 'Upload', c: 'k2', pts: d.U }] }) : this.wait()}<div class="tip" data-k="tip" data-static></div></div>
+      ${d ? `<div class="cap" style="margin-top:14px">${pk}: ↓ ${fRate(mx(d.D))}, ↑ ${fRate(mx(d.U))}</div>` : ''}
+      ${wk ? sec('Datenvolumen pro Tag', `<div class="cols">${wk.map((x) => { const s = (x.d || 0) + (x.u || 0); return `<div class="col" title="↓ ${fSize(x.d)}, ↑ ${fSize(x.u)}"><b>${x.d == null && x.u == null ? '–' : nf(s, s < 10 ? 1 : 0)}</b><div class="st">${s ? `<i class="k2" style="height:${((x.u || 0) / top * 100).toFixed(1)}%"></i><i class="k1" style="height:${((x.d || 0) / top * 100).toFixed(1)}%"></i>` : ''}</div>${new Date(x.t).toLocaleDateString('de-DE', { weekday: 'short' })}</div>`; }).join('')}</div>`, 'GB') : ''}
+      ${V?.sum ? `<div class="sec tiles">${tile(V.partial ? 'Diesen Monat erfasst' : 'Dieser Monat', fSize(V.sum))}${V.avg != null ? tile('Pro Tag im Schnitt', fSize(V.avg)) : ''}${V.proj != null ? tile('Hochrechnung Monatsende', fSize(V.proj)) : ''}</div>` : ''}`;
+    }
+    pw() { return Math.max(220, this.w || 400); }
+    after() {
+      const p = this.shadowRoot.querySelector('.plot'); if (!p || p._on) return; p._on = true;
+      const tip = p.querySelector('.tip'), hide = () => { tip.innerHTML = ''; };
+      p.addEventListener('pointermove', (e) => {
+        const d = this.data; if (!d?.D.length) return;
+        const w = this.pw(), x = e.clientX - p.getBoundingClientRect().left, t = d.t0 + (x - 40) / (w - 46) * (d.t1 - d.t0);
+        let i = 0; d.D.forEach((q, j) => { if (Math.abs(q[0] - t) < Math.abs(d.D[i][0] - t)) i = j; });
+        const px = 40 + (d.D[i][0] - d.t0) / (d.t1 - d.t0) * (w - 46);
+        tip.innerHTML = `<i style="left:${px}px"></i><div style="${px > w / 2 ? `right:${w - px + 12}px` : `left:${px + 12}px`}"><b>${this.ui.range > 24 ? fDate(d.D[i][0]) : fTime(d.D[i][0])}</b><br><span class="key k1"></span>${fRate(d.D[i][1])}<br><span class="key k2"></span>${fRate(d.U[i]?.[1])}</div>`;
+      });
+      p.addEventListener('pointerleave', hide); p.addEventListener('pointercancel', hide);
+    }
+  }
+
+  /* ───────────── 4 · Leitung ───────────── */
+  class Line extends Card {
+    static form = [{ name: 'tariff_down', selector: num_(1, 10000, 'Mbit/s') }, { name: 'tariff_up', selector: num_(1, 10000, 'Mbit/s') }];
+    load() { return lineWeek(this.hass, this.box); }
+    scale(l, v, f, stops, max) {
+      if (v == null) return ''; const [c, t] = f(v), pos = Math.min(98, Math.max(2, v / max * 100));
+      return `<div class="tile scale"><span class="cap">${l}</span><b>${nf(v, 1)} dB</b><div class="tr">${stops.map(([k, w]) => `<i class="b-${k}" style="flex:${w}"></i>`).join('')}<i class="p" style="left:${pos}%"></i></div><small class="c-${c}" style="font-weight:600">${t}</small></div>`;
+    }
+    rate(k, l, link, max, tariff) {
+      const v = mbit(this.st(link)) ?? mbit(this.st(max)), m = mbit(this.st(max)), [n, u] = rateParts(v), use = m ?? v, pct = tariff && use != null ? use / tariff * 100 : null;
+      return `<div class="flow ${k}"><div class="lb">${icon(k === 'k1' ? 'down' : 'up')}<span class="t">${l}</span></div><div class="big" style="color:var(--tx)">${n}<small>${u}</small></div>${pct != null ? `<div class="meter" style="margin-top:14px"><i style="width:${Math.min(100, pct)}%"></i></div><div class="cap">${nf(pct)} % vom Tarif (${fRate(tariff)})</div>` : m != null ? `<div class="cap" style="margin-top:6px">davon nutzbar ${fRate(m)}</div>` : ''}</div>`;
+    }
+    html() {
+      const v = (r) => num(this.st(r)), type = this.st('connection_type')?.state, con = this.st('is_connected'), d = this.data, ev = d?.ev, un = ev?.filter((e) => !e.auto) || [], auto = (ev?.length || 0) - un.length;
+      const nd = v('link_noise_margin_received'), nu = v('link_noise_margin_sent'), ad = v('link_attenuation_received'), au = v('link_attenuation_sent'), dsl = [nd, nu, ad, au].some((x) => x != null);
+      const worst = [nd, nu].filter((x) => x != null).map((x) => rateNoise(x)[0]), d1 = un.filter((e) => e.t > Date.now() - DAY).length;
+      const state = !con || bad(con.state) ? ['', 'Status unbekannt'] : con.state === 'off' ? ['crit', 'Getrennt'] : worst.includes('crit') || d1 >= 3 ? ['crit', 'Instabil'] : worst.includes('warn') || un.length >= 4 ? ['warn', 'Beobachten'] : ev ? ['good', 'Stabil'] : ['', 'Wird geprüft'];
+      const NZ = [['crit', 4], ['warn', 2], ['good', 9]], AZ = [['good', 25], ['warn', 15], ['crit', 20]], day = (i) => { const t = new Date(); t.setHours(0, 0, 0, 0); return t.setDate(t.getDate() - i); };
+      const wk = ev && [6, 5, 4, 3, 2, 1, 0].map((i) => { const a = day(i), b = day(i - 1); return { a, e: ev.filter((x) => x.t >= a && x.t < b) }; });
+      return `${this.head('Leitung', pill(...state), type && !bad(type) ? `Anschluss über ${esc(type)}` : '')}
+      <div class="flows">${this.rate('k1', 'Download', 'link_kb_s_received', 'max_kb_s_received', this.cfg.tariff_down)}${this.rate('k2', 'Upload', 'link_kb_s_sent', 'max_kb_s_sent', this.cfg.tariff_up)}</div>
+      ${dsl ? sec('Leitungsqualität', `<div class="tiles">${this.scale('Störabstand ↓', nd, rateNoise, NZ, 15)}${this.scale('Störabstand ↑', nu, rateNoise, NZ, 15)}${this.scale('Dämpfung ↓', ad, rateAtt, AZ, 60)}${this.scale('Dämpfung ↑', au, rateAtt, AZ, 60)}</div>`) : /dsl/i.test(type || '') ? this.note('Störabstand und Dämpfung sind ab Werk deaktiviert. Aktiviere die vier Entitäten beim Gerät deiner FRITZ!Box, dann erscheinen sie hier.') : ''}
+      ${!ev ? this.wait() : sec('Neuverbindungen', `<div class="week">${wk.map(({ a, e }) => { const n = e.filter((x) => !x.auto).length; return `<div><i class="${n > 2 ? 'c' : n ? 'w' : ''}">${e.length}</i>${new Date(a).toLocaleDateString('de-DE', { weekday: 'short' })}</div>`; }).join('')}</div>
+        ${un.length ? `<div class="feed" style="margin-top:18px">${un.slice(0, 4).map((e) => `<div class="ev warn"><span>${fDate(e.t)}</span><span class="cap">${e.open ? 'dauert an' : e.dur == null ? 'kurz' : fDur(e.dur)}</span></div>`).join('')}</div>` : ''}
+        ${auto ? this.note(`<b>${plural(auto, 'Trennung', 'Trennungen')} immer etwa zur gleichen Zeit</b> (gegen ${fTime(ev.find((e) => e.auto).t)} Uhr). Das ist vermutlich die automatische Trennung und zählt nicht als Störung.`) : ''}`, d.avail != null ? `${nf(d.avail, d.avail > 99.99 ? 0 : 2)} % verfügbar` : '')}`;
+    }
+  }
+
+  /* ───────────── 5 · Verbindungen ───────────── */
+  class Connections extends Card {
+    get vendors() { return true; }
+    static form = [{ name: 'group_by', selector: opts({ ap: 'Zugangspunkt', net: 'Netzwerk' }) }, ...THRESH];
+    init() { this.ui.group = this.cfg.group_by === 'net' ? 'net' : 'ap'; this.ui.show ??= 'online'; this.ui.pick = ''; }
+    getCardSize() { return 14; }
+    // Radar: je weiter außen, desto schwächer das Signal
+    orbit(list, name) {
+      const lab = (c) => { const w = c.name.trim().split(/[\s\-_.]+/).filter(Boolean); return ((w[0]?.[0] || '?') + (w.length > 1 ? w[w.length - 1][0] : w[0]?.[1] || '')).toUpperCase(); };
+      const sets = [['LAN', (c) => c.kind === 'lan'], ['Signal gut', (c) => c.kind !== 'lan' && sigLevel(c.signal, this.cfg)?.n >= 3], ['mittel', (c) => c.kind !== 'lan' && sigLevel(c.signal, this.cfg)?.n === 2], ['schwach', (c) => c.kind !== 'lan' && sigLevel(c.signal, this.cfg)?.n === 1], ['ohne Messwert', (c) => c.kind !== 'lan' && c.signal == null]].map(([l, f]) => [l, list.filter(f)]).filter(([, d]) => d.length);
+      if (!sets.length) return '';
+      const r0 = sets.length === 1 ? 120 : sets.length === 2 ? 96 : 66, step = sets.length > 1 ? (178 - r0) / (sets.length - 1) : 0, R = step ? Math.min(17, step / 2 - 1.5) : 17; let out = '', dots = '';
+      sets.forEach(([l, d], i) => {
+        const r = r0 + step * i, max = Math.max(3, Math.floor(2 * Math.PI * r / (2 * R + 5)) - 1), show = d.length > max ? d.slice(0, max - 1) : d, rest = d.length - show.length, n = show.length + (rest ? 1 : 0);
+        out += `<circle class="o" cx="200" cy="200" r="${r}"/>`;
+        // Oben bleibt Platz für die Beschriftung des Rings
+        const gap = Math.min(1.1, 50 / r), pos = (k) => { const a = -Math.PI / 2 + gap + (2 * Math.PI - 2 * gap) * (n === 1 ? [0.5, 0.28, 0.72, 0.4, 0.6][i] : k / (n - 1) * 0.94 + 0.03); return [200 + r * Math.cos(a), 200 + r * Math.sin(a)]; };
+        show.forEach((c, k) => { const [x, y] = pos(k), cl = c.kind === 'lan' ? 'k3' : sigLevel(c.signal, this.cfg) ? 'c-' + sigLevel(c.signal, this.cfg).c : 'c-none'; dots += `<g class="dot ${cl}" data-k="o-${esc(c.key)}" tabindex="0" role="button" aria-label="${esc(c.name)}, ${esc(l)}" data-act="sheet" data-v="${esc(c.key)}"><title>${esc(c.name)}</title><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${R.toFixed(1)}"/><text x="${x.toFixed(1)}" y="${(y + 3.7).toFixed(1)}">${esc(lab(c))}</text></g>`; });
+        if (rest) { const [x, y] = pos(n - 1); dots += `<text class="ot" x="${x}" y="${y + 4}">+${rest}</text>`; }
+        dots += `<text class="ot bgt" x="200" y="${200 - r + 4}">${l}</text>`;
+      });
+      return `<svg class="orbit" viewBox="0 0 400 400" role="group" aria-label="${esc(name)}, Geräte nach Signalstärke">${out}<circle class="ctr" cx="200" cy="200" r="33"/><text class="ctt" x="200" y="207">${list.length}</text>${dots}</svg>`;
+    }
+    html() {
+      const all = clientList(this.hass, this.m).map((c) => ({ ...c, ident: this.who(c) })), on = all.filter((c) => c.online), u = this.ui, weak = (c) => c.online && sigLevel(c.signal, this.cfg)?.n === 1;
+      if (!all.length) return this.head('Verbindungen') + '<div class="empty">Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.</div>';
+      const noMesh = on.length > 0 && on.every((c) => c.ap === UNKNOWN_AP), gk = (c) => u.group === 'ap' ? c.ap : c.kind === 'lan' ? 'LAN' : c.ssid || 'Netzwerk unbekannt';
+      const groups = [...on.reduce((m, c) => m.set(gk(c), (m.get(gk(c)) || 0) + 1), new Map())].sort((a, b) => (a[0] === UNKNOWN_AP) - (b[0] === UNKNOWN_AP) || (b[0] === this.box.name) - (a[0] === this.box.name) || b[1] - a[1]);
+      if (u.pick && !groups.some(([g]) => g === u.pick)) u.pick = '';
+      const q = (u.q || '').toLowerCase().trim(), F = { online: (c) => c.online, wlan: (c) => c.online && c.kind === 'wlan', lan: (c) => c.online && c.kind === 'lan', weak, offline: (c) => !c.online }, inG = (c) => !u.pick || gk(c) === u.pick, n = (k) => all.filter((c) => F[k](c) && inG(c)).length;
+      const list = all.filter((c) => (q || (F[u.show] || F.online)(c)) && inG(c) && (!q || [c.name, c.ip, c.mac, c.host, c.ssid, c.ap, c.ident.maker, c.ident.hint].join(' ').toLowerCase().includes(q)));
+      const lim = u.more || q ? 1e9 : 8, orb = noMesh ? '' : this.orbit(on.filter(inG), u.pick || 'Heimnetz');
+      const sub = (c) => !c.online ? (c.last ? `zuletzt vor ${fDur(since(c.last))}` : 'offline') : [c.ident.generic && (c.ident.maker || c.ident.hint), kindT(c) || c.ip, c.down != null ? fRate(c.down) : c.maxDown != null ? `bis ${fRate(c.maxDown)}` : c.ip].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ');
+      return `${this.head('Verbindungen', noMesh ? '' : this.seg('group', u.group, { ap: 'Zugangspunkt', net: 'Netzwerk' }), `${nf(on.length)} von ${nf(all.length)} Geräten online`)}
+      ${noMesh ? this.note('Die FRITZ!Box liefert keine Mesh-Informationen, deshalb fehlen Zugangspunkt und Verbindungsart. Ist in den Optionen der Integration die „alte Erkennungsmethode“ aktiv, schalte sie aus.') : this.chips('pick', u.pick, [['', 'Alle', on.length], ...groups.map(([g, k]) => [g, g, k])])}
+      <div class="split ${orb ? 'duo' : ''}">${orb ? `<div>${orb}<div class="cap" style="text-align:center;margin-top:8px">Je weiter außen, desto schwächer das Signal</div></div>` : ''}
+      <div>${this.chips('show', u.show, [['online', 'Online', n('online')], ...(noMesh ? [] : [['wlan', 'WLAN', n('wlan')], ['lan', 'LAN', n('lan')]]), ...(all.some((c) => c.signal != null) ? [['weak', 'Schwach', n('weak')]] : []), ['offline', 'Offline', n('offline')]])}
+        <input type="search" placeholder="Name, Hersteller, IP oder WLAN" aria-label="Geräte suchen">
+        <div class="devs" style="margin-top:18px">${list.slice(0, lim).map((c) => this.dev(c, sub(c), c.online ? bars(c.signal, this.cfg) : '')).join('')}</div>
+        ${list.length ? '' : '<div class="empty">Kein Gerät passt zu dieser Auswahl.</div>'}${!q && list.length > 8 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${u.more ? 'Weniger anzeigen' : `Alle ${list.length} anzeigen`}</button></div>` : ''}</div></div>`;
+    }
+  }
+
+  /* ───────────── 6 · Analyse ───────────── */
+  class Analysis extends Card {
+    get vendors() { return true; }
+    static form = [{ name: 'hours', selector: opts({ 24: '24 Stunden', 72: '3 Tage', 168: '7 Tage' }) }, ...JUDGE];
+    init() { this.ui.range = Number(this.cfg.hours) || 24; this.ui.tab ??= 'dev'; }
+    getCardSize() { return 12; }
+    async load() { const [D, line] = await Promise.all([this.insight(this.ui.range), lineWeek(this.hass, this.box)]); return { D, line }; }
+    html() {
+      const rg = this.seg('range', this.ui.range, { 24: '24 Std.', 72: '3 Tage', 168: '7 Tage' }), d = this.data;
+      if (!d) return this.head('Analyse', rg) + this.wait('Verlauf wird ausgewertet …');
+      const X = judge(this.clients(), d.D, this.cfg), N = (k) => X.filter((x) => x.a.cls === k).length, F = this.findings(d.D, d.line, X), tab = this.ui.tab, big = (k, l) => `<div class="tile"><b style="font-size:34px;line-height:1.1">${N(k)}</b><small><span class="key c-${k}"></span>${l}</small></div>`;
+      const noSig = X.filter((x) => x.c.kind === 'wlan' && !x.c.r.signal_strength).length, issues = X.filter((x) => x.a.cls === 'crit' || x.a.cls === 'warn'), aps = apStats(X, this.cfg), pk = peakHour(X);
+      let body = '';
+      if (tab === 'dev') { const L = this.ui.all ? X : issues; body = `${L.length ? `<div class="devs">${L.map((x) => this.dev(x.c, x.a.why.join(' · ') || (x.a.blind ? 'Signal nicht gemessen' : 'keine Auffälligkeiten'), '', `<span class="score c-${x.a.cls}"><span>${x.a.score}</span></span>`)).join('')}</div>` : this.fd([{ l: 'good', t: 'Kein Gerät ist auffällig', d: 'Weder schwache Signale noch wiederholte Aussetzer.' }])}<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="all">${this.ui.all ? 'Nur auffällige' : `Alle ${X.length} Geräte anzeigen`}</button></div>`; }
+      else if (tab === 'net') body = this.fd(F.length ? F : [{ l: 'good', t: 'Anschluss und Zugangspunkte sind unauffällig', d: 'Keine gehäuften Ausfälle, keine Schwäche an der Leitung.' }]);
+      else if (tab === 'ap') body = aps.length ? `<div class="tiles aps">${aps.map((p) => { const l = sigLevel(p.s, this.cfg); return `<div class="tile"><b>${esc(p.ap)}</b><small>${plural(p.n, 'Gerät', 'Geräte')}</small><div style="display:flex;align-items:center;gap:12px;margin-top:18px">${bars(p.s, this.cfg)}<span>${p.s == null ? 'Signal nicht gemessen' : `${nf(p.s)} dBm, ${l.t}`}</span></div><small style="margin-top:8px">${plural(p.dr, 'Aussetzer', 'Aussetzer')}${p.weak ? ` · ${p.weak} mit schwachem Signal` : ''}</small></div>`; }).join('')}</div>` : '<div class="empty">Keine Mesh-Informationen vorhanden.</div>';
+      else { const m = Math.max(...pk.n, 1); body = pk.sum ? `<div class="hours" role="img" aria-label="Aussetzer nach Uhrzeit">${pk.n.map((v, i) => `<i class="${v ? 'on' : ''}" style="height:${v / m * 100}%" title="${i} bis ${i + 1} Uhr: ${v}"></i>`).join('')}</div><div class="hx"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></div><p style="margin:18px 0 0">${pk.clear ? `Die meisten Aussetzer liegen zwischen ${pk.best} und ${(pk.best + 2) % 24} Uhr (${pk.val} von ${pk.sum}).` : `${pk.sum} Aussetzer, über den Tag verteilt. Ein festes Zeitmuster ist nicht zu erkennen.`}</p>` : this.fd([{ l: 'good', t: 'Keine Aussetzer im Zeitraum', d: 'Für ein Zeitmuster gibt es nichts auszuwerten.' }]); }
+      return `${this.head('Analyse', rg, `${plural(X.length, 'Gerät', 'Geräte')} ausgewertet`)}
+      <div class="tiles">${big('crit', 'schlecht')}${big('warn', 'beobachten')}${big('good', 'stabil')}${N('none') ? big('none', 'ohne Signalwert') : ''}</div>
+      <div style="margin:30px 0 20px">${this.chips('tab', tab, [['dev', 'Geräte', issues.length], ['net', 'Netz', F.length], ['ap', 'Zugangspunkte'], ['time', 'Uhrzeiten']])}</div>${body}
+      ${noSig && (tab === 'dev' || tab === 'ap') ? this.note(`<b>Für ${plural(noSig, 'WLAN-Gerät', 'WLAN-Geräte')} fehlt die Signalstärke.</b> Einschalten kannst du sie in der Karte „Geräteverwaltung“ unter „Aufräumen“.`) : ''}
+      <div class="cap" style="margin-top:22px">Als Aussetzer zählt, wenn ein Gerät weniger als ${this.cfg.short_drop ?? 30} Minuten offline war. Ganz kurze Unterbrechungen sieht Home Assistant nicht.</div>`;
+    }
+  }
+
+  /* ───────────── 7 · Aktivität ───────────── */
+  class Activity extends Card {
+    get vendors() { return true; }
+    static form = [{ name: 'ignore', selector: { entity: { multiple: true, filter: { integration: 'fritz', domain: 'device_tracker' } } } }];
+    async load() { const [D, line] = await Promise.all([this.insight(24), lineWeek(this.hass, this.box)]); return { D, line }; }
+    html() {
+      const cl = this.clients(), d = this.data, on = cl.filter((c) => c.online).length;
+      if (!d) return this.head('Aktivität') + this.wait();
+      const { D, line } = d, n = 96, w = (D.t1 - D.t0) / n, cnt = Array.from({ length: n }, (_, i) => { const t = D.t0 + (i + .5) * w; return [t, cl.reduce((q, c) => { const r = D.dev[c.key]?.rows || []; let s = null; for (const x of r) { if (x.t > t) break; s = x.s; } return q + (s === 'home'); }, 0)]; });
+      const V = cnt.map((x) => x[1]), nw = newDevices(this.hass, this.m, this.box, cl);
+      const ev = [...line.ev.filter((e) => e.t > D.t0).map((e) => ({ t: e.t, c: e.auto ? '' : 'warn', x: e.auto ? 'Automatische Neuverbindung' : 'Internet neu verbunden' })), ...D.net.map((e) => ({ t: e.t, c: 'crit', x: `${e.n} Geräte gleichzeitig weg` }))];
+      for (const c of cl) { const h = D.dev[c.key]; if (!h) continue; const skip = new Set(dropsOf(h.rows, (this.cfg.short_drop ?? 30) * MIN).flatMap((x) => [x.t, x.t + x.dur])); h.rows.forEach((r, i) => { const p = h.rows[i - 1]; if (!p || skip.has(r.t) || r.s === p.s) return; if (r.s === 'home' && p.s === 'not_home') ev.push({ t: r.t, c: 'good', x: `${c.name} ist online` }); else if (r.s === 'not_home' && p.s === 'home') ev.push({ t: r.t, c: '', x: `${c.name} ist offline` }); }); }
+      ev.sort((a, b) => b.t - a.t);
+      const top = cl.map((c) => ({ c, v: D.dev[c.key]?.today || 0, s: D.dev[c.key]?.share ?? 100 })).filter((x) => x.v > 0 && x.s < 90).sort((a, b) => b.v - a.v).slice(0, 5), mx = top[0]?.v || 1;
+      return `${this.head('Aktivität', '', 'letzte 24 Stunden')}
+      <div class="flow k1"><div class="big" style="color:var(--tx)">${on}<small>Geräte online</small></div>${spark(cnt, 'k1', 400, 70, 0, Math.max(...V) * 1.1)}<div class="hx"><span>${fTime(D.t0)}</span><span>zwischen ${Math.min(...V)} und ${Math.max(...V)}</span><span>jetzt</span></div></div>
+      ${nw.length ? sec('Neu im Netz', `<div class="devs">${nw.slice(0, 4).map((x) => this.dev(x.c, `${idText(this.who(x.c), x.c.name)} · seit ${fDate(x.t)}`, '')).join('')}</div>`, 'letzte 7 Tage') : ''}
+      ${top.length ? sec('Heute online', top.map((x) => `<div style="margin-top:14px"><div style="display:flex;gap:12px;margin-bottom:7px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.c.name)}</span><span class="cap" style="margin-left:auto;white-space:nowrap">${fDur(x.v)}</span></div><div class="meter k1" style="margin:0"><i style="width:${x.v / mx * 100}%"></i></div></div>`).join(''), 'ohne Dauergeräte') : ''}
+      ${sec('Ereignisse', ev.length ? `<div class="feed">${ev.slice(0, this.ui.more ? 40 : 6).map((e) => `<div class="ev ${e.c}"><span>${esc(e.x)}</span><span class="cap">${fTime(e.t)}</span></div>`).join('')}</div>${ev.length > 6 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? 'Weniger anzeigen' : 'Mehr anzeigen'}</button></div>` : ''}` : '<div class="cap">Keine Ereignisse.</div>')}`;
+    }
+  }
+
+  /* ───────────── 8 · Steuerung ───────────── */
+  const SECT = { wifi: 'WLAN', guest: 'Gäste-WLAN QR-Code', access: 'Internetzugang', ports: 'Portfreigaben', calls: 'Rufumleitungen' };
+  class Control extends Card {
+    static form = [{ name: 'sections', selector: opts(SECT, true) }];
+    getCardSize() { return 10; }
+    html() {
+      const S = this.hass.states, show = (k) => !this.cfg.sections?.length || this.cfg.sections.includes(k), nodes = this.cfg.box ? [this.box] : this.m.nodes;
+      const of = (role) => nodes.flatMap((n) => n.all.filter((e) => e.role === role && S[e.id]).map((e) => ({ id: e.id, a: S[e.id].attributes, s: S[e.id], node: n })));
+      const short = (x) => { const f = x.a.friendly_name || x.id; return f.startsWith(x.node.name) ? f.slice(x.node.name.length).trim() || f : f; }, grid = (a, row) => a.length ? `<div class="tgs ${row ? 'w' : ''}">${a.join('')}</div>` : '';
+      const W = of('wifi'), multi = new Set(W.map((x) => x.node.id)).size > 1, wifi = show('wifi') ? W.map((x) => this.toggle(x.id, short(x), multi ? x.node.name : '', 'wifi')) : [];
+      const qr = show('guest') ? of('guest_qr')[0] : null, pic = qr && !bad(qr.s.state) && qr.a.entity_picture;
+      const cl = clientList(this.hass, this.m).filter((c) => c.r.internet_access), locked = cl.filter((c) => c.access === 'off'), q = (this.ui.q || '').toLowerCase().trim();
+      const vis = q ? cl.filter((c) => c.name.toLowerCase().includes(q)) : this.ui.more ? cl : [...locked, ...cl.filter((c) => c.access !== 'off')].slice(0, 4);
+      const acc = show('access') && cl.length ? sec('Internetzugang', `${cl.length > 4 ? '<input type="search" placeholder="Gerät suchen" aria-label="Gerät suchen" style="margin:0 0 14px">' : ''}${grid(vis.map((c) => this.toggle(c.r.internet_access, c.name, '', 'user', 'rw')), 1)}${!q && cl.length > 4 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? 'Weniger anzeigen' : `Alle ${cl.length} anzeigen`}</button></div>` : ''}`, locked.length ? plural(locked.length, 'Gerät gesperrt', 'Geräte gesperrt') : 'niemand gesperrt') : '';
+      const ports = show('ports') ? of('port').map((x) => this.toggle(x.id, x.a.description || short(x), `${x.a.protocol || ''} ${x.a.external_port ?? '?'} → ${x.a.internal_port ?? '?'}`.trim(), 'port', 'rw')) : [];
+      const calls = show('calls') ? of('deflection').map((x) => this.toggle(x.id, x.a.number ? `Anrufe an ${x.a.number}` : short(x), x.a.deflection_to_number ? `an ${x.a.deflection_to_number}` : '', 'phone', 'rw')) : [];
+      const guest = pic ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="qr">${icon('eye')}${this.ui.qr ? 'QR-Code ausblenden' : 'QR-Code für Gäste'}</button></div>${this.ui.qr ? `<img class="qr" alt="QR-Code für das Gäste-WLAN" src="${esc(this.hass.hassUrl ? this.hass.hassUrl(pic) : pic)}">` : ''}` : '';
+      const body = `${wifi.length || guest ? `<div>${grid(wifi)}${guest}</div>` : ''}${acc}${sec('Portfreigaben', grid(ports, 1))}${sec('Rufumleitungen', grid(calls, 1))}`;
+      return this.head('Steuerung') + this.failNote() + (body || '<div class="empty">Keine schaltbaren Entitäten gefunden.</div>');
+    }
+  }
+
+  /* ───────────── 9 · Geräte ───────────── */
+  class System extends Card {
+    html() {
+      const nodes = this.cfg.box ? [this.box] : this.m.nodes, on = clientList(this.hass, this.m).filter((c) => c.online), upd = nodes.filter((n) => this.st('update', n)?.state === 'on').length;
+      return `${this.head('Box und Repeater', upd ? pill('warn', plural(upd, 'Update', 'Updates')) : nodes.some((n) => !bad(this.st('update', n)?.state)) ? pill('good', 'Aktuell') : '')}${nodes.map((n) => {
+        const u = this.st('update', n), T = num(this.st('cpu_temperature', n)), b = this.st('device_uptime', n), c = on.filter((x) => x.ap === n.name), url = /^https?:\/\//.test(n.dev?.configuration_url || '') ? n.dev.configuration_url : '', v = esc(u?.attributes.installed_version || n.dev?.sw_version);
+        return `<div class="unit" data-k="${esc(n.id)}"><div class="t">${icon('box')}<div><b>${esc(n.name)}</b>${n.dev?.model && n.dev.model !== n.name ? `<div class="cap">${esc(n.dev.model)}</div>` : ''}</div></div>
+        <div class="tiles">${tile('FRITZ!OS', v, u?.state === 'on' ? `${esc(u.attributes.latest_version || 'Update')} verfügbar` : '')}${T != null ? tile('CPU', `${nf(T)} ${esc(this.st('cpu_temperature', n).attributes.unit_of_measurement || '°C')}`) : ''}${b && !bad(b.state) ? tile('Läuft seit', fDur(since(b.state))) : ''}${c.length ? tile('Verbunden', plural(c.length, 'Gerät', 'Geräte')) : ''}</div>
+        <div class="btns">${u?.state === 'on' ? `<button class="btn" data-act="more" data-v="${n.r.update}">${icon('down')}Update ansehen</button>` : ''}${this.armBtn(n.r.reboot, 'power', 'Neu starten', 'Jetzt neu starten?')}${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon('out')}Oberfläche</a>` : ''}</div></div>`;
+      }).join('')}${this.failNote()}`;
+    }
+  }
+
+  /* ───────────── 10 · Geräteverwaltung ───────────── */
+  class Devices extends Card {
+    get vendors() { return true; }
+    init() { this.ui.tab ??= 'unclear'; this.ui.stale ??= '30'; this.ui.sort ??= 'name'; this.pick = new Set(); }
+    getCardSize() { return 14; }
+    async load() {
+      const off = clientList(this.hass, this.m).filter((c) => !c.online), t1 = Date.now(), t0 = t1 - 90 * DAY;
+      const [reg, labels, h] = await Promise.all([this.hass.callWS({ type: 'config/entity_registry/list' }), this.hass.callWS({ type: 'config/label_registry/list' }).catch(() => []), history(this.hass, off.map((c) => c.tracker), t0, t1).catch(() => ({}))]);
+      knownLabel = labels.find((l) => l.name === KNOWN)?.label_id || knownLabel;
+      const last = {}; let from = t1;
+      for (const c of off) { const r = h[c.tracker] || []; if (r.length) from = Math.min(from, r[0].t); let t = null; r.forEach((x, i) => { if (x.s === 'home') t = r[i + 1]?.t ?? t1; }); last[c.key] = t; }
+      return { reg: reg.filter((e) => e.platform === 'fritz'), foreign: new Set(reg.filter((e) => e.platform !== 'fritz' && e.device_id).map((e) => e.device_id)), last, from };
+    }
+    lastSeen(c) { const a = c.last ? Date.parse(c.last) : null, b = this.data?.last[c.key]; return Math.max(a || 0, b || 0) || null; }
+    orphans() {
+      const S = this.hass.states, R = (this.data?.reg || []).filter((e) => !e.disabled_by), dead = R.filter((e) => S[e.entity_id]?.attributes.restored === true);
+      // Sind viele Entitäten verwaist, ist eher die Integration gestört. Dann nichts anbieten.
+      return { list: dead, safe: R.length > 0 && dead.length / R.length < 0.5 };
+    }
+    sensors() { return (this.data?.reg || []).filter((e) => e.disabled_by === 'integration' && /_(signal_strength|link_download_rate|link_max_download_rate)$|-link_(noise_margin|attenuation)_(sent|received)$/.test(e.unique_id || '')); }
+    async bulk(id, items, fn) {
+      if (this.ui.prog || !this.arm(id)) { this.draw(); return; }
+      this.fail = null; this.ui.res = null; let ok = 0; const bad_ = [];
+      for (const it of items) { this.ui.prog = `${ok + bad_.length + 1} von ${items.length}`; this.draw(); try { await fn(it); ok++; } catch (e) { bad_.push(e?.message || String(e)); } }
+      this.ui.prog = null; this.ui.res = { id, ok, n: items.length, err: bad_[0] }; this.pick.clear(); this.loaded = 0; this.busy = false; this.draw(); this.maybeLoad(true);
+    }
+    act(a, v, el) {
+      const W = (m) => this.hass.callWS(m);
+      if (a === 'pick') { this.pick.has(v) ? this.pick.delete(v) : this.pick.add(v); this.draw(); }
+      else if (a === 'stale' || a === 'tab') { this.pick.clear(); this.ui[a] = v; this.draw(); }
+      else if (a === 'pickall') { const L = this.staleList(); const all = L.every((c) => this.pick.has(c.key)); L.forEach((c) => all ? this.pick.delete(c.key) : this.pick.add(c.key)); this.draw(); }
+      else if (a === 'off') this.bulk('off', this.staleList().filter((c) => this.pick.has(c.key)).map((c) => c.key), async (k) => {
+        // Teilt sich das Gerät den Eintrag mit einer anderen Integration, nur die FRITZ!-Entitäten abschalten
+        if (this.data.foreign.has(k) || !this.hass.devices?.[k]) { for (const e of this.data.reg.filter((x) => (x.device_id === k || x.entity_id === k) && !x.disabled_by)) await W({ type: 'config/entity_registry/update', entity_id: e.entity_id, disabled_by: 'user' }); }
+        else await W({ type: 'config/device_registry/update', device_id: k, disabled_by: 'user' });
+      });
+      else if (a === 'orph') this.bulk('orph', this.orphans().safe ? this.orphans().list : [], (e) => W({ type: 'config/entity_registry/remove', entity_id: e.entity_id }));
+      else if (a === 'sens') this.bulk('sens', this.sensors(), (e) => W({ type: 'config/entity_registry/update', entity_id: e.entity_id, disabled_by: null }));
+      else if (a === 'back') this.ws({ type: 'config/device_registry/update', device_id: v, disabled_by: null }).then(() => this.maybeLoad(true));
+      else super.act(a, v, el);
+    }
+    staleList() {
+      const lim = Number(this.ui.stale) * DAY;
+      return clientList(this.hass, this.m).filter((c) => !c.online && !bad(c.state)).map((c) => ({ ...c, seen: this.lastSeen(c) })).filter((c) => !c.seen || Date.now() - c.seen > lim).sort((a, b) => (a.seen || 0) - (b.seen || 0));
+    }
+    go(id, label, ask, n, pri = '') { const p = this.ui.prog; return `<button class="btn ${this.ui.arm === id ? 'arm' : pri}" data-k="go-${id}" data-act="${id}" ${!n || p ? 'disabled' : ''}>${this.ui.arm === id ? ask : label}</button>`; }
+    clean() {
+      if (!this.data) return this.wait('Entitäten werden geprüft …');
+      if (!this.admin) return this.note('Aufräumen können nur Benutzer mit Administratorrechten.');
+      const L = this.staleList(), P = L.filter((c) => this.pick.has(c.key)).length, O = this.orphans(), Q = this.sensors(), D = Object.values(this.hass.devices || {}).filter((d) => d.disabled_by === 'user' && d.model === TRACKED), url = this.box.dev?.configuration_url, R = this.ui.res;
+      const N = { off: ['Gerät', 'Geräte', 'deaktiviert'], orph: ['Entität', 'Entitäten', 'gelöscht'], sens: ['Sensor', 'Sensoren', 'eingeschaltet'] };
+      return `${this.ui.prog ? this.note(`<b>In Arbeit:</b> ${this.ui.prog}`) : R ? this.note(`<b>${plural(R.ok, N[R.id][0], N[R.id][1])} ${N[R.id][2]}.</b>${R.ok < R.n ? ` ${R.n - R.ok} nicht: ${esc(R.err)}` : ''}${R.id === 'sens' && R.ok ? ' Home Assistant lädt die Integration in etwa 30 Sekunden neu.' : ''}`) : ''}
+      ${sec('Lange nicht gesehen', `${this.chips('stale', this.ui.stale, [['7', '7 Tage'], ['30', '30 Tage'], ['90', '90 Tage']])}
+        ${L.length ? `<div class="devs" style="margin-top:14px">${L.map((c) => `<button class="dev" data-k="p-${esc(c.key)}" role="checkbox" aria-checked="${this.pick.has(c.key)}" data-act="pick" data-v="${esc(c.key)}"><span class="chk">${icon('tick')}</span><span class="m"><b>${esc(c.name)}</b><span class="cap wr">${esc(c.seen ? `zuletzt vor ${fDur(Date.now() - c.seen)}` : `kein Kontakt in den aufgezeichneten ${plural(Math.max(1, Math.floor((Date.now() - this.data.from) / DAY)), 'Tag', 'Tagen')}`)}${this.who(c).maker ? ` · ${esc(this.who(c).maker)}` : ''}</span></span></button>`).join('')}</div>
+        <div class="btns" style="margin-top:16px">${this.go('off', P ? `${plural(P, 'Gerät', 'Geräte')} deaktivieren` : 'Deaktivieren', `${plural(P, 'Gerät', 'Geräte')} wirklich deaktivieren?`, P, 'pri')}<button class="btn" data-act="pickall">${P === L.length ? 'Keine auswählen' : 'Alle auswählen'}</button></div>` : '<div class="cap" style="margin-top:14px">Kein Gerät ist so lange offline.</div>'}
+        ${this.note(`<b>Deaktivieren lässt sich rückgängig machen.</b> Das Gerät und seine Entitäten verschwinden aus Home Assistant. Endgültig löschst du es in der FRITZ!Box unter Heimnetz → Netzwerk. Home Assistant entfernt es danach von selbst.${/^https?:/.test(url || '') ? ` <a href="${esc(url)}" target="_blank" rel="noreferrer noopener" style="color:var(--ac)">FRITZ!Box öffnen</a>` : ''}`)}`, L.length ? plural(L.length, 'Gerät', 'Geräte') : '')}
+      ${sec('Verwaiste Entitäten', !O.list.length ? '<div class="cap">Keine gefunden.</div>' : !O.safe ? this.note(`${plural(O.list.length, 'Entität ist', 'Entitäten sind')} gerade ohne Daten. Das sieht nach einer Störung der Integration aus, deshalb ist Löschen gesperrt.`) : `<div class="cap">Die Integration liefert sie nicht mehr. Einstellungen dieser Entitäten gehen beim Löschen verloren.</div><ul style="margin-top:10px">${O.list.slice(0, 8).map((e) => `<li>${esc(this.hass.states[e.entity_id]?.attributes.friendly_name || e.entity_id)}<div class="cap" style="overflow-wrap:anywhere">${esc(e.entity_id)}</div></li>`).join('')}</ul>${O.list.length > 8 ? `<div class="cap">und ${O.list.length - 8} weitere</div>` : ''}<div class="btns" style="margin-top:16px">${this.go('orph', `${plural(O.list.length, 'Entität', 'Entitäten')} löschen`, 'Endgültig löschen?', O.list.length)}</div>`)}
+      ${Q.length ? sec('Sensoren für die Analyse', `<div class="cap">Signalstärke, Linkrate und Leitungswerte sind ab Werk ausgeschaltet. Ohne sie kann die Analyse nur Aussetzer bewerten. Mehr Sensoren bedeuten auch mehr Daten in der Datenbank.</div><div class="btns" style="margin-top:16px">${this.go('sens', `${plural(Q.length, 'Sensor', 'Sensoren')} einschalten`, `${Q.length} jetzt einschalten?`, Q.length)}</div>`) : ''}
+      ${D.length ? sec('Deaktivierte Geräte', `<div class="devs">${D.map((d) => `<div class="dev" data-k="x-${esc(d.id)}"><span class="m"><b>${esc(d.name_by_user || d.name)}</b><span class="cap">deaktiviert</span></span><button class="btn" data-act="back" data-v="${esc(d.id)}">Zurückholen</button></div>`).join('')}</div>`, String(D.length)) : ''}`;
+    }
+    html() {
+      const all = clientList(this.hass, this.m).map((c) => ({ ...c, i: this.who(c), seen: c.online ? Date.now() : this.lastSeen(c) })), un = all.filter((c) => c.i.unclear), t = this.ui.tab, q = (this.ui.q || '').toLowerCase().trim();
+      if (!all.length) return this.head('Geräteverwaltung') + '<div class="empty">Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.</div>';
+      const when = (c) => c.online ? `Online${c.ap !== UNKNOWN_AP ? ` über ${c.ap}` : ''}` : c.seen ? `Zuletzt vor ${fDur(Date.now() - c.seen)}${c.ap !== UNKNOWN_AP ? ` über ${c.ap}` : ''}` : 'Offline';
+      const row = (c) => `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}"><span class="tagq ${c.i.unclear ? '' : 'k'}">${icon(c.i.unclear ? 'help' : c.kind === 'lan' ? 'lan' : 'wifi')}</span><span class="m"><b>${esc(c.name)}</b><span class="cap wr">${esc(idText(c.i, c.name))}</span><span class="cap wr">${esc(when(c))}</span></span></button>`;
+      const sort = { name: (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }), maker: (a, b) => (a.i.maker || 'zzz').localeCompare(b.i.maker || 'zzz', 'de') || a.name.localeCompare(b.name, 'de'), seen: (a, b) => (b.seen || 0) - (a.seen || 0) }[this.ui.sort];
+      const L = (t === 'unclear' ? un : all).filter((c) => !q || [c.name, c.host, c.ip, c.mac, c.i.maker, c.i.hint, c.ap].join(' ').toLowerCase().includes(q)).sort(t === 'unclear' ? (a, b) => b.online - a.online || (b.seen || 0) - (a.seen || 0) : sort);
+      const list = (x, n) => `<div class="devs" style="margin-top:18px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${x.slice(0, n).map(row).join('')}</div>`;
+      const body = t === 'clean' ? this.clean() : t === 'unclear' ? (un.length ? `<div class="cap">Namen ohne Aussage oder neu im Netz. Tippe ein Gerät an, um Hersteller, Zeiten und Zugangspunkte zu sehen. Benennst du es um oder markierst es als bekannt, verschwindet es hier.</div>${list(L, 1e9)}` : this.fd([{ l: 'good', t: 'Alle Geräte sind zugeordnet', d: 'Neue oder namenlose Geräte tauchen hier automatisch auf.' }]))
+        : `<input type="search" placeholder="Name, Hersteller, IP oder MAC" aria-label="Geräte suchen" style="margin:0 0 12px">${this.seg('sort', this.ui.sort, { name: 'Name', maker: 'Hersteller', seen: 'Zuletzt' })}${list(L, this.ui.more || q ? 1e9 : 12)}${!q && L.length > 12 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? 'Weniger anzeigen' : `Alle ${L.length} anzeigen`}</button></div>` : ''}${L.length ? '' : '<div class="empty">Kein Gerät passt zur Suche.</div>'}`;
+      return `${this.head('Geräteverwaltung', '', `${plural(all.length, 'Gerät', 'Geräte')} im Netz, ${nf(un.length)} noch unklar`)}<div style="margin-bottom:22px">${this.chips('tab', t, [['unclear', 'Unklar', un.length], ['all', 'Alle', all.length], ['clean', 'Aufräumen']])}</div>${body}${t === 'clean' ? this.failNote() : ''}`;
+    }
+  }
+
+  window.customCards = window.customCards || [];
+  for (const [type, cls, name, description] of [
+    ['fritz-overview-card', Overview, 'FRITZ! Überblick', 'Zustand des ganzen Netzes auf einen Blick'],
+    ['fritz-internet-card', Internet, 'FRITZ! Internet', 'Status, Durchsatz, IP-Adressen und Neuverbindung'],
+    ['fritz-traffic-card', Traffic, 'FRITZ! Datenverkehr', 'Verlauf, Tagesvolumen und Hochrechnung'],
+    ['fritz-line-card', Line, 'FRITZ! Leitung', 'Tarifabgleich, Leitungsqualität und Neuverbindungen'],
+    ['fritz-connections-card', Connections, 'FRITZ! Verbindungen', 'Radar und Geräte nach Zugangspunkt oder Netzwerk'],
+    ['fritz-analysis-card', Analysis, 'FRITZ! Analyse', 'Findet schlechte Verbindungen und nennt Ursachen'],
+    ['fritz-activity-card', Activity, 'FRITZ! Aktivität', 'Online-Verlauf, neue Geräte und Ereignisse'],
+    ['fritz-devices-card', Devices, 'FRITZ! Geräteverwaltung', 'Hersteller, unbekannte Geräte und Aufräumen'],
+    ['fritz-control-card', Control, 'FRITZ! Steuerung', 'WLAN, Internetzugang, Portfreigaben, Rufumleitungen'],
+    ['fritz-system-card', System, 'FRITZ! Box und Repeater', 'Firmware, Temperatur und Neustart'],
+  ]) {
+    if (!customElements.get(type)) customElements.define(type, cls);
+    if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/M-Rapske/fritzbox-cards' });
+  }
+  console.info(`%c FRITZ!Box Karten %c ${VERSION} `, 'background:#257de0;color:#fff;border-radius:3px 0 0 3px', 'background:#444;color:#fff;border-radius:0 3px 3px 0');
+})();

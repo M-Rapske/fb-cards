@@ -1,0 +1,84 @@
+# FRITZ!Box Dashboard v2.1 – in den Raw-Konfigurationseditor eines leeren Dashboards einfügen
+views:
+  - title: Überblick
+    path: ueberblick
+    icon: mdi:home-analytics
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:fritz-overview-card
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: custom:fritz-internet-card
+            hide_ip: true
+      - type: grid
+        cards:
+          - type: custom:fritz-activity-card
+  - title: Verbindungen
+    path: verbindungen
+    icon: mdi:radar
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:fritz-connections-card
+            group_by: ap
+            grid_options:
+              columns: full
+  - title: Geräte
+    path: geraete
+    icon: mdi:devices
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:fritz-devices-card
+            grid_options:
+              columns: full
+  - title: Analyse
+    path: analyse
+    icon: mdi:magnify-scan
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:fritz-analysis-card
+            hours: "24"
+            signal_ok: -67
+            signal_weak: -75
+            short_drop: 30
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: custom:fritz-line-card
+            # Gebuchte Geschwindigkeit in Mbit/s eintragen und # entfernen:
+            # tariff_down: 250
+            # tariff_up: 40
+      - type: grid
+        cards:
+          - type: custom:fritz-traffic-card
+            hours: "6"
+  - title: Steuerung
+    path: steuerung
+    icon: mdi:tune
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:fritz-control-card
+      - type: grid
+        cards:
+          - type: custom:fritz-system-card
