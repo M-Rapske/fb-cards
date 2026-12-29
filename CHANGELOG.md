@@ -1,5 +1,13 @@
 # Änderungen
 
+## 2.3.0
+
+- IP-Adressen: Offline-Geräte ohne gemeldete IP belegen weiter ihre letzte bekannte Adresse
+- IP-Adressen: feste IPs direkt in der Karte eintragen, einzeln oder als Liste
+- IP-Adressen: DHCP-Bereich ohne Bearbeitungsmodus ändern
+- IP-Adressen: Hinweis auf Geräte, zu denen die FRITZ!Box keine IP meldet
+- Offline-Geräte zeigen den letzten bekannten Zugangspunkt
+
 ## 2.2.0
 
 - Neue Karte „IP-Adressen“ mit Belegungsplan, DHCP-Bereich, festen und freien Adressen

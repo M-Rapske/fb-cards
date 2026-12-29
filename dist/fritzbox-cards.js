@@ -1,5 +1,5 @@
 /**
- * FRITZ!Box Karten für Home Assistant – v2.2.0
+ * FRITZ!Box Karten für Home Assistant – v2.3.0
  * Elf Lovelace-Karten für die Integration "FRITZ!Box Tools" (Domain: fritz).
  * https://github.com/M-Rapske/fritzbox-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
@@ -17,7 +17,7 @@
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.2.0';
+  const VERSION = '2.3.0';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
   /* ───────────── Hilfen ───────────── */
@@ -173,6 +173,7 @@
         maxDown: mbit(g('link_max_download_rate')), maxUp: mbit(g('link_max_upload_rate')),
         access: g('internet_access')?.state,
       });
+      out[out.length - 1] = remember(hass, out[out.length - 1]);
     }
     return out.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
   }
@@ -451,6 +452,37 @@
     return { V, more: raw.length - V.length, total, from: rows[0]?.t > t0 + HOUR ? rows[0].t : null, empty: !rows.length, ap: [...by].sort((a, b) => b[1] - a[1]), last: raw.length ? raw[raw.length - 1].b : null };
   });
 
+  /* ───────────── Gedächtnis: zuletzt bekannte und fest vergebene Adressen ───────────── */
+  // Die Integration legt ein Gerät erst an, wenn die FRITZ!Box eine IP dazu meldet, und nennt offline keinen Zugangspunkt.
+  // Deshalb merkt sich die Karte beides. Gespeichert wird im Benutzerprofil von Home Assistant, nicht im Browser.
+  const BOOK = 'fritz_cards', book = { v: null, busy: false, next: 0, retry: 0 };
+  const shape = (v) => ({ dev: {}, res: {}, dhcp: null, ...(v && typeof v === 'object' ? v : {}) });
+  const readBook = async (hass) => shape((await hass.callWS({ type: 'frontend/get_user_data', key: BOOK }))?.value);
+  async function editBook(hass, fn) {
+    // Immer auf dem neuesten Stand ändern, damit mehrere offene Dashboards sich nichts überschreiben
+    const v = await readBook(hass); fn(v);
+    await hass.callWS({ type: 'frontend/set_user_data', key: BOOK, value: v });
+    book.v = v; oui.subs.forEach((f) => f());
+  }
+  async function tickBook(hass, m) {
+    if (book.busy || Date.now() < book.retry) return;
+    if (!book.v) { book.busy = true; try { book.v = await readBook(hass); oui.subs.forEach((f) => f()); } catch (e) { book.retry = Date.now() + 5 * MIN; } finally { book.busy = false; } }
+    if (!book.v || Date.now() < book.next) return;
+    const up = {};
+    for (const x of m.clients) {
+      const a = hass.states[x.r.tracker]?.attributes; if (!a?.ip || !a.mac) continue;
+      const k = hex(a.mac), o = book.v.dev[k], ap = a.connected_to || o?.ap || '';
+      if (!o || o.ip !== a.ip || o.ap !== ap) up[k] = { ip: a.ip, ap };
+    }
+    if (!Object.keys(up).length) return;
+    book.next = Date.now() + 5 * MIN; book.busy = true;
+    try { await editBook(hass, (v) => Object.assign(v.dev, up)); } catch (e) { /* nächster Versuch später */ } finally { book.busy = false; }
+  }
+  const remember = (hass, c) => {
+    const mac = c.mac || (hass.devices?.[c.key]?.connections || []).find(([t]) => t === 'mac')?.[1]?.toUpperCase() || '', o = book.v?.dev[hex(mac)];
+    return { ...c, mac, ip: c.ip || o?.ip || '', ipOld: !c.ip && !!o?.ip, ap: c.ap === UNKNOWN_AP && !c.online && o?.ap ? o.ap : c.ap };
+  };
+
   const rateNoise = (v) => v < 4 ? ['crit', 'kritisch'] : v < 6 ? ['warn', 'knapp'] : ['good', v >= 9 ? 'gut' : 'normal'];
   const rateAtt = (v) => v > 40 ? ['crit', 'hoch'] : v > 25 ? ['warn', 'erhöht'] : ['good', 'gut'];
 
@@ -521,7 +553,7 @@ input[type=search]{font:inherit;font-size:16px;color:inherit;background:var(--fi
 dialog{border:0;padding:30px;width:min(560px,calc(100vw - 32px));max-height:min(86vh,900px);border-radius:30px;background:var(--card-background-color,var(--sf));box-shadow:0 30px 90px rgba(0,0,0,.4);overflow:auto;overscroll-behavior:contain}dialog::backdrop{background:rgba(0,0,0,.5);backdrop-filter:blur(5px)}
 dialog[open]{animation:in .32s var(--ease)}@keyframes in{from{opacity:0;transform:translateY(26px)}}dialog .hd{flex-wrap:nowrap;align-items:flex-start;position:sticky;top:-30px;z-index:2;background:inherit;margin:-30px -30px 0;padding:30px 30px 20px}dialog .hd>div{min-width:0;overflow-wrap:anywhere}.x{width:44px;height:44px;border-radius:50%;background:var(--fill);display:flex;align-items:center;justify-content:center;flex:none}
 .visit{padding:16px 18px;border-radius:20px;background:var(--fill)}.visit+.visit{margin-top:10px}.visit .h{display:flex;gap:12px;align-items:baseline}.visit .h b{font-weight:600}.visit .h .cap{margin-left:auto;white-space:nowrap}.visit .s{display:flex;gap:10px;font-size:14px;margin-top:7px;align-items:baseline}.visit .s i{width:8px;height:8px;border-radius:50%;background:var(--s3);flex:none;align-self:center}.visit .s .cap{margin-left:auto;white-space:nowrap}
-.edit{display:flex;gap:10px;flex-wrap:wrap}.edit input{font:inherit;font-size:16px;color:inherit;background:var(--fill);border:0;border-radius:99px;padding:11px 20px;min-height:48px;flex:1 1 180px;min-width:0}.btn.pri{background:var(--tx);color:var(--sf)}.btn:disabled{opacity:.4;cursor:default}
+.edit{display:flex;gap:10px;flex-wrap:wrap}.edit textarea{font:inherit;font-size:16px;color:inherit;background:var(--fill);border:0;border-radius:20px;padding:14px 18px;min-height:190px;width:100%;resize:vertical}.edit label{flex:1 1 120px;font-size:13.5px;color:var(--mu)}.edit label input{width:100%;margin-top:6px;color:var(--tx)}.edit input{font:inherit;font-size:16px;color:inherit;background:var(--fill);border:0;border-radius:99px;padding:11px 20px;min-height:48px;flex:1 1 180px;min-width:0}.btn.pri{background:var(--tx);color:var(--sf)}.btn:disabled{opacity:.4;cursor:default}
 .chk{width:26px;height:26px;border-radius:9px;border:2px solid var(--mu);flex:none;display:flex;align-items:center;justify-content:center;color:transparent}.chk .i{width:18px;height:18px;stroke-width:3}.dev[aria-checked=true] .chk{background:var(--ac);border-color:var(--ac);color:#fff}.dev[aria-checked=true]{background:color-mix(in srgb,var(--ac) 14%,transparent)}
 .dev .m .cap.wr{white-space:normal}.tagq{width:44px;height:44px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--warn) 22%,transparent)}.tagq.k{background:var(--fill2)}
 ul{margin:0;padding-left:20px}li{margin:8px 0}
@@ -558,7 +590,7 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       this.shadowRoot.addEventListener('click', (e) => { if (e.target === this.dlg) this.dlg.close(); else hit(e); });
       this.shadowRoot.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('g[data-act]')) { e.preventDefault(); hit(e); } });
       this.shadowRoot.addEventListener('input', (e) => { if (e.target.type === 'search') { this.ui.q = e.target.value; this.draw(); } });
-      this.dlg.addEventListener('close', () => { this.ui.sheet = null; });
+      this.dlg.addEventListener('close', () => this.clear());
       this.shadowRoot.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.name === 'nm') this.act('rename', this.ui.sheet); });
       this.redraw = () => this.draw();
     }
@@ -579,10 +611,12 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       const sig = [...this.m.nodes, ...this.m.clients].flatMap((x) => x.all.map((e) => h.states[e.id]));
       const reg = this.regD !== h.devices || this.regE !== h.entities; this.regD = h.devices; this.regE = h.entities;
       if (reg && this.cfg.vendor_lookup !== false && this.vendors) loadVendors(this.m.clients.map((c) => h.states[c.r.tracker]?.attributes.mac).filter(Boolean));
+      tickBook(h, this.m);
       if (reg || !this.sig || sig.length !== this.sig.length || sig.some((s, i) => s !== this.sig[i])) { this.sig = sig; this.draw(); }
       this.maybeLoad();
     }
     get hass() { return this._hass; }
+    clear() { this.ui.sheet = null; this.ui.cell = ''; this.ui.m = ''; }
     get admin() { return this.hass.user?.is_admin !== false; }
     who(c) { return identity(this.hass, c); }
     st(role, node = this.box) { return this.hass.states[node?.r[role]]; }
@@ -611,7 +645,8 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       else { try { html = this.html(); } catch (e) { console.error('fritzbox-cards', e); html = `<div class="empty">Fehler beim Zeichnen: ${esc(e.message)}</div>`; } }
       this.put(this.root, html); this.after?.();
       const c = this.ui.sheet && this.box && clientList(this.hass, this.m).find((x) => x.key === this.ui.sheet);
-      if (c) { this.put(this.dlg, this.sheet(c)); if (!this.dlg.open && this.isConnected) this.dlg.showModal(); } else if (this.dlg.open) this.dlg.close();
+const x = c ? this.sheet(c) : this.box && this.modal?.();
+      if (x) { this.put(this.dlg, x); if (!this.dlg.open && this.isConnected) this.dlg.showModal(); } else if (this.dlg.open) this.dlg.close();
     }
     put(el, html) { const t = document.createElement('template'); t.innerHTML = html; patch(el, t.content); }
     arm(id) {
@@ -621,8 +656,8 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     }
     call(dom, srv, id) { this.fail = null; Promise.resolve(this.hass.callService(dom, srv, { entity_id: id })).catch((e) => { this.fail = e?.message || String(e); this.draw(); }); }
     act(a, v) {
-      if (a === 'more') { this.dlg.close(); this.ui.sheet = null; this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: v } })); }
-      else if (a === 'close') this.ui.sheet = null;
+      if (a === 'more') { this.dlg.close(); this.clear(); this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: v } })); }
+      else if (a === 'close') this.clear();
       else if (a === 'press') { if (this.arm(v)) this.call('button', 'press', v); }
       else if (a === 'wol') { this.call('button', 'press', v); this.ui.sent = v; }
       else if (a === 'toggle') { const on = this.hass.states[v]?.state === 'on'; if (!on || this.arm(v)) this.call('switch', on ? 'turn_off' : 'turn_on', v); }
@@ -1055,6 +1090,21 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     }
   }
 
+  // Liest „192.168.178.50 Drucker“, „.50 Drucker“ und kopierte Tabellen, bei denen der Name in der Zeile davor steht
+  function parseIps(text, home) {
+    const out = {}; let prev = '';
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim(); if (!line) continue;
+      const m = /(?:^|[^\d.])((?:\d{1,3}\.){3}\d{1,3})(?![\d.])/.exec(line) || /^\.(\d{1,3})(?!\d)/.exec(line);
+      const name = (m ? line.replace(m[1].includes('.') ? m[1] : m[0], ' ') : line).replace(/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/gi, ' ').replace(/[\t;,|]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s:=\-–]+|[\s:=\-–]+$/g, '').slice(0, 60);
+      if (!m) { if (name) prev = name; continue; }
+      const ip = m[1].includes('.') ? m[1] : `${home}.${m[1]}`, q = ip.split('.').map(Number);
+      if (q.every((x) => x <= 255) && q[3] >= 1 && q[3] <= 254) out[ip] = name || prev || 'Fest vergeben';
+      prev = '';
+    }
+    return out;
+  }
+
   /* ───────────── 11 · IP-Adressen ───────────── */
   class Ips extends Card {
     static form = [{ name: 'dhcp_start', selector: num_(1, 254) }, { name: 'dhcp_end', selector: num_(1, 254) }, { name: 'reserved', selector: { object: {} } }];
@@ -1062,28 +1112,58 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     init() { this.ui.f ??= 'all'; }
     getCardSize() { return 16; }
     range() {
-      const o = (v, d) => { const n = Number(String(v ?? '').split('.').pop()); return v != null && v !== '' && n >= 1 && n <= 254 ? n : d; }, a = o(this.cfg.dhcp_start, 20), b = o(this.cfg.dhcp_end, 200);
-      return { a: Math.min(a, b), b: Math.max(a, b), set: this.cfg.dhcp_start != null && this.cfg.dhcp_end != null };
+      const o = (v) => { const n = Number(String(v ?? '').split('.').pop()); return v != null && v !== '' && n >= 1 && n <= 254 ? n : null; }, d = book.v?.dhcp, a = o(this.cfg.dhcp_start), b = o(this.cfg.dhcp_end), cfg = a != null && b != null, x = cfg ? a : o(d?.a) ?? 20, y = cfg ? b : o(d?.b) ?? 200;
+      return { a: Math.min(x, y), b: Math.max(x, y), set: cfg || !!d, cfg };
+    }
+    every() { return HOUR; }
+    // Fehlt zu einem Gerät die Adresse, steht die letzte oft noch im Verlauf
+    async load() {
+      const L = clientList(this.hass, this.m).filter((c) => !c.ip).slice(0, 40); if (!L.length) return {};
+      const h = await history(this.hass, L.map((c) => c.tracker), Date.now() - 30 * DAY), up = {};
+      for (const c of L) {
+        const rows = h[c.tracker] || []; let e = null; rows.forEach((x, i) => { if (x.s === 'home') e = rows[i + 1]?.t ?? Date.now(); }); if (!e || !c.mac) continue;
+        const t = e - 5000, q = await this.hass.callWS({ type: 'history/history_during_period', start_time: new Date(t).toISOString(), end_time: new Date(t + 1000).toISOString(), entity_ids: [c.tracker], include_start_time_state: true, significant_changes_only: false, minimal_response: false, no_attributes: false }), a = q?.[c.tracker]?.[0]?.a;
+        if (a?.ip) up[hex(c.mac)] = { ip: a.ip, ap: a.connected_to || '' };
+      }
+      if (Object.keys(up).length) await editBook(this.hass, (v) => { for (const [k, x] of Object.entries(up)) v.dev[k] ??= x; });
+      return {};
     }
     nets() {
-      const M = new Map(), noIp = [], split = (ip) => /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})$/.exec(ip || '');
+      const M = new Map(), lost = [], split = (ip) => /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})$/.exec(ip || '');
       const put = (ip, e) => { const m = split(ip); if (!m || +m[2] > 255) return false; if (!M.has(m[1])) M.set(m[1], new Map()); const N = M.get(m[1]), o = +m[2]; N.set(o, [...(N.get(o) || []), e]); return true; };
-      const seen = new Set(); let home = null;
-      this.m.nodes.forEach((n) => { const ip = /^https?:\/\/(\d+\.\d+\.\d+\.\d+)/.exec(n.dev?.configuration_url || '')?.[1]; if (ip && !seen.has(ip) && put(ip, { t: 'box', name: n.name, online: true })) { seen.add(ip); if (n === this.box) home = split(ip)[1]; } });
-      clientList(this.hass, this.m).forEach((c) => { if (seen.has(c.ip)) return; if (!put(c.ip, { t: 'dev', name: c.name, online: c.online, c })) noIp.push(c); });
+      const seen = new Set(), macs = new Set(), pinned = new Set(); let home = null;
+      this.m.nodes.forEach((n) => { (n.dev?.connections || []).forEach(([t, v]) => t === 'mac' && macs.add(hex(v))); const ip = /^https?:\/\/(\d+\.\d+\.\d+\.\d+)/.exec(n.dev?.configuration_url || '')?.[1]; if (ip && !seen.has(ip) && put(ip, { t: 'box', name: n.name, online: true })) { seen.add(ip); if (n === this.box) home = split(ip)[1]; } });
+      const late = [];
+      clientList(this.hass, this.m).forEach((c) => { macs.add(hex(c.mac)); if (seen.has(c.ip)) return; const e = { t: 'dev', name: c.name, online: c.online, c, key: c.key, mac: hex(c.mac), old: c.ipOld }; if (c.ipOld) late.push([c.ip, e]); else if (!put(c.ip, e)) lost.push(e); });
+      // Geräte ohne Entitäten: von der FRITZ!Box ohne IP gemeldet oder in Home Assistant deaktiviert
+      Object.values(this.hass.devices || {}).filter((d) => d.model === TRACKED).forEach((d) => { const mac = hex((d.connections || []).find(([t]) => t === 'mac')?.[1]); if (!mac || macs.has(mac)) return; macs.add(mac); const e = { t: 'mem', name: d.name_by_user || d.name || mac, online: false, key: d.id, mac, old: true, dis: !!d.disabled_by }, ip = book.v?.dev[mac]?.ip; if (ip) late.push([ip, e]); else lost.push(e); });
+      late.forEach(([ip, e]) => { if (!put(ip, e)) lost.push(e); });
       home ??= [...M].sort((a, b) => b[1].size - a[1].size)[0]?.[0] || '192.168.178';
       if (!M.has(home)) M.set(home, new Map());
+      const R = { ...(book.v?.res || {}) }, own = this.cfg.reserved; if (own && typeof own === 'object') for (const [k, v] of Object.entries(own)) R[split(k) ? k : `${home}.${k}`] = v;
+      for (const [ip, v] of Object.entries(R)) { pinned.add(ip); const m = split(ip); if (m && !M.get(m[1])?.has(+m[2])) put(ip, { t: 'res', name: String(v || 'Reserviert'), online: null }); }
       // Kennt die Karte die Adresse der Box nicht, gilt .1 als belegt, damit sie nie als frei vorgeschlagen wird
       if (![...M.get(home).values()].some((l) => l.some((e) => e.t === 'box')) && !M.get(home).has(1)) put(`${home}.1`, { t: 'box', name: 'FRITZ!Box (angenommen)', online: true });
-      const R = this.cfg.reserved; if (R && typeof R === 'object') for (const [k, v] of Object.entries(R)) { const ip = split(k) ? k : /^\d{1,3}$/.test(k) ? `${home}.${k}` : null; if (ip) put(ip, { t: 'res', name: String(v || 'Reserviert'), online: null }); }
-      return { M, home, noIp };
+      return { M, home, lost, pinned };
+    }
+    // Fenster: Adresse eintragen, mehrere übernehmen, DHCP-Bereich
+    modal() {
+      const top = (t, sub) => `<div class="hd"><div><h2>${t}</h2><div class="cap">${sub}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="Schließen">${icon('x')}</button></div>`;
+      if (this.ui.m === 'dhcp') { const R = this.range(); return `${top('DHCP-Bereich', 'Ändert nur die Anzeige, nicht die FRITZ!Box')}${R.cfg ? this.note('Der Bereich ist im Editor dieser Karte festgelegt. Lösche ihn dort, um ihn hier zu ändern.') : `<div class="edit"><label>Von (letzte Zahl)<input name="da" type="number" inputmode="numeric" min="1" max="254" value="${R.a}"></label><label>Bis (letzte Zahl)<input name="db" type="number" inputmode="numeric" min="1" max="254" value="${R.b}"></label></div><div class="btns"><button class="btn pri" data-act="dhcpsave">Speichern</button></div>`}${this.note('Den echten Bereich zeigt die FRITZ!Box unter Heimnetz → Netzwerk → Netzwerkeinstellungen in den erweiterten Einstellungen bei IPv4.')}${this.failNote()}`; }
+      if (this.ui.m === 'bulk') return `${top('Feste IPs eintragen', 'Eine Adresse pro Zeile')}<div class="edit"><textarea name="bulk" data-k="bulk" placeholder="192.168.178.50 Drucker Büro&#10;.51 Kamera Garage" aria-label="Adressen und Namen"></textarea></div><div class="btns"><button class="btn pri" data-act="bulksave">Übernehmen</button></div>${this.note('Du kannst die Liste aus der FRITZ!Box unter Heimnetz → Netzwerk kopieren und hier einfügen. MAC-Adressen werden dabei übersprungen. Kontrolliere danach die Namen.')}${this.failNote()}`;
+      const o = Number(this.ui.cell); if (!o) return null;
+      const { M, home, lost, pinned } = this.nets(), net = M.has(this.ui.net) ? this.ui.net : home, ip = `${net}.${o}`, l = M.get(net).get(o), R = this.range(), inD = net === home && o >= R.a && o <= R.b;
+      if (l) return `${top(ip, esc(l.map((e) => e.name).join(', ')))}<div class="devs">${l.map((e) => e.c ? this.dev(e.c, e.online ? 'online' : 'offline', '') : `<div class="dev"><span class="m"><b>${esc(e.name)}</b><span class="cap wr">${e.t === 'box' ? 'FRITZ!Box oder Repeater' : e.t === 'res' ? 'von dir eingetragen' : e.dis ? 'in Home Assistant deaktiviert, letzte bekannte Adresse' : 'offline, letzte bekannte Adresse'}</span></span></div>`).join('')}</div>${(pinned.has(ip) && book.v?.res[ip] != null) || l.some((e) => e.old) ? `<div class="btns"><button class="btn" data-act="unres" data-v="${ip}">Eintrag entfernen</button></div>` : ''}${this.failNote()}`;
+      return `${top(ip, net !== home ? 'frei' : inD ? 'frei, im DHCP-Bereich' : 'frei, außerhalb des DHCP-Bereichs')}<div>${inD ? 'Die FRITZ!Box kann diese Adresse jederzeit automatisch vergeben.' : 'Kein bekanntes Gerät nutzt diese Adresse.'} Ist sie in der FRITZ!Box schon fest vergeben, trage sie hier ein.</div>
+        <div class="edit" style="margin-top:18px"><input name="rn" data-k="rn-${o}" placeholder="Gerätename" aria-label="Gerätename" autocomplete="off"><button class="btn pri" data-act="res" data-v="${ip}">Als vergeben eintragen</button></div>
+        ${lost.length ? sec('Oder einem Gerät zuordnen', `<div class="cap" style="margin-bottom:12px">Diese Geräte kennt die FRITZ!Box, meldet aber keine Adresse.</div><div class="devs">${lost.slice(0, 30).map((e) => `<button class="dev" data-k="l-${e.mac}" data-act="assign" data-v="${e.mac}"><span class="m"><b>${esc(e.name)}</b><span class="cap">${esc(oui.map[e.mac.slice(0, 6)] || e.mac.replace(/(..)(?=.)/g, '$1:'))}</span></span></button>`).join('')}</div>`) : ''}${this.failNote()}`;
     }
     html() {
-      const { M, home, noIp } = this.nets(), net = M.has(this.ui.net) ? this.ui.net : home, N = M.get(net), R = this.range(), isHome = net === home, inD = (o) => isHome && o >= R.a && o <= R.b;
-      const fixed = (e, o) => e.t !== 'dev' || (isHome && !inD(o)) || isFixed(this.hass, e.c.key);
-      const at = (o) => { const l = N.get(o); if (!l) return null; const on = l.filter((e) => e.online !== false), m = (on.length ? on : l)[0]; return { o, l, m, dup: l.filter((e) => e.t === 'dev' && e.online).length > 1, fix: l.some((e) => fixed(e, o)), box: l.some((e) => e.t === 'box'), gone: !on.length }; };
+      const { M, home, lost, pinned } = this.nets(), net = M.has(this.ui.net) ? this.ui.net : home, N = M.get(net), R = this.range(), isHome = net === home, inD = (o) => isHome && o >= R.a && o <= R.b;
+      const fixed = (e, o) => e.t === 'box' || e.t === 'res' || (isHome && !inD(o)) || pinned.has(`${net}.${o}`) || isFixed(this.hass, e.key);
+      const at = (o) => { const l = N.get(o); if (!l) return null; const on = l.filter((e) => e.online !== false), m = (on.length ? on : l)[0]; return { o, l, m, dup: l.filter((e) => e.t === 'dev' && e.online).length > 1, fix: l.some((e) => (e.online || !on.length || pinned.has(`${net}.${o}`)) && fixed(e, o)), box: l.some((e) => e.t === 'box'), gone: !on.length }; };
       const A = Array.from({ length: 254 }, (_, i) => at(i + 1)), used = A.filter(Boolean), free = A.map((x, i) => x ? 0 : i + 1).filter(Boolean), fD = free.filter(inD), fO = free.filter((o) => !inD(o)), size = R.b - R.a + 1, full = (size - fD.length) / size * 100, dups = used.filter((x) => x.dup);
-      const pad = (o) => `.${o}`, F = this.ui.f, q = (this.ui.q || '').toLowerCase().trim(), sel = Number(this.ui.cell) || 0, S = sel ? at(sel) : null;
+      const pad = (o) => `.${o}`, F = this.ui.f, q = (this.ui.q || '').toLowerCase().trim(), sel = Number(this.ui.cell) || 0;
       const cell = (o) => {
         if (o === 0 || o === 255) return `<span class="ipc"><i class="no">${o}</i></span>`;
         const x = A[o - 1], cl = !x ? '' : x.dup ? 'dup' : x.box ? 'box' : `${x.fix ? 'fix' : 'dyn'} ${x.gone ? 'gone' : ''}`, t = x ? `${x.l.map((e) => e.name).join(', ')}${x.gone ? ', offline' : ''}` : 'frei';
@@ -1091,10 +1171,10 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       };
       const hit = (x) => (F === 'all' || F === 'free' ? F === 'all' : F === 'fix' ? x.fix : F === 'dyn' ? !x.fix : x.gone) && (!q || `${net}.${x.o} ${x.l.map((e) => `${e.name} ${e.c?.mac || ''} ${e.c ? this.who(e.c).maker : ''}`).join(' ')}`.toLowerCase().includes(q));
       const row = (x) => {
-        const e = x.m, i = e.c && this.who(e.c), old = x.l.filter((y) => y !== e), k = x.dup ? 'c-crit' : x.box ? '' : x.fix ? 'k3' : 'k1', can = e.c && this.admin && this.hass.devices?.[e.c.key] && (inD(x.o) || !isHome), mk = e.c && isFixed(this.hass, e.c.key);
-        const info = [e.t === 'box' ? 'FRITZ!Box oder Repeater' : e.t === 'res' ? 'von dir reserviert' : i.maker || (i.hint && !e.name.toLowerCase().includes(i.hint.toLowerCase()) ? `vermutlich ${i.hint}` : ''), e.t === 'dev' && (x.gone ? `offline${e.c.last ? `, zuletzt vor ${fDur(since(e.c.last))}` : ''}` : x.fix ? 'feste IP' : 'dynamisch')].filter(Boolean).join(' · ');
+        const e = x.m, i = e.c && this.who(e.c), old = x.l.filter((y) => y !== e), k = x.dup ? 'c-crit' : x.box ? '' : x.fix ? 'k3' : 'k1', can = e.key && this.admin && this.hass.devices?.[e.key] && (inD(x.o) || !isHome) && !pinned.has(`${net}.${x.o}`), mk = e.key && isFixed(this.hass, e.key);
+        const info = [e.t === 'box' ? 'FRITZ!Box oder Repeater' : e.t === 'res' ? 'von dir eingetragen' : e.t === 'mem' ? (e.dis ? 'deaktiviert' : 'offline') : i.maker || (i.hint && !e.name.toLowerCase().includes(i.hint.toLowerCase()) ? `vermutlich ${i.hint}` : ''), e.old && 'letzte bekannte Adresse', e.t === 'dev' && (x.gone ? `${x.fix ? 'feste IP, ' : ''}offline${e.c.last ? `, zuletzt vor ${fDur(since(e.c.last))}` : ''}` : x.fix ? 'feste IP' : 'dynamisch')].filter(Boolean).join(' · ');
         const inner = `<span class="n ${k}"><span>${pad(x.o)}</span></span><span class="m"><b>${esc(e.name)}</b><span class="cap">${esc(info)}</span>${old.length ? `<span class="cap" style="display:block">${x.dup ? 'Doppelt vergeben, auch' : 'auch eingetragen'}: ${esc(old.map((y) => y.name).join(', '))}</span>` : ''}</span>`;
-        return `<div class="ipr ${x.gone ? 'gone' : ''}" data-k="i-${x.o}">${e.c ? `<button class="o" data-act="sheet" data-v="${esc(e.c.key)}">${inner}</button>` : `<div class="o">${inner}</div>`}${can ? `<button class="pin" data-act="fixed" data-v="${esc(e.c.key)}" aria-pressed="${mk}" title="${mk ? 'Markierung „Feste IP“ entfernen' : 'Als feste IP markieren'}" aria-label="${esc(e.name)}: feste IP">${icon('pin')}</button>` : ''}</div>`;
+        return `<div class="ipr ${x.gone ? 'gone' : ''}" data-k="i-${x.o}">${e.c ? `<button class="o" data-act="sheet" data-v="${esc(e.c.key)}">${inner}</button>` : `<button class="o" data-act="cell" data-v="${x.o}">${inner}</button>`}${can ? `<button class="pin" data-act="fixed" data-v="${esc(e.key)}" aria-pressed="${mk}" title="${mk ? 'Markierung „Feste IP“ entfernen' : 'Als feste IP markieren'}" aria-label="${esc(e.name)}: feste IP">${icon('pin')}</button>` : ''}</div>`;
       };
       const block = (a, b) => {
         let out = '', run = 0, any = false; const flush = (end) => { if (run && !q && (F === 'all' || F === 'free')) { const n = end - run + 1; out += `<div class="free" data-k="f-${run}">${n === 1 ? pad(run) : `${pad(run)} bis ${pad(end)}`} · ${nf(n)} frei</div>`; any = true; } run = 0; };
@@ -1107,18 +1187,28 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       const lg = (st, l) => `<span><i style="${st}"></i>${l}</span>`, mix = (v, p) => `background:color-mix(in srgb,var(${v}) ${p}%,var(--sf))`;
       return `${this.head('IP-Adressen', '', `Netz ${net}.0`)}
       ${M.size > 1 ? `<div style="margin-bottom:20px">${this.chips('net', net, [...M].sort((a, b) => (b[0] === home) - (a[0] === home) || b[1].size - a[1].size).map(([k, v]) => [k, `${k}.x`, v.size]))}</div>` : ''}
-      <div class="tiles">${tile('Vergeben', nf(used.length), `${nf(used.length - cnt.gone)} aktiv, ${nf(cnt.gone)} offline`)}${isHome ? `${tile('DHCP-Bereich', `${pad(R.a)} bis ${pad(R.b)}`, R.set ? `${nf(size)} Adressen` : 'Werkseinstellung angenommen')}${tile('Frei im DHCP-Bereich', nf(fD.length), `${nf(full)} % belegt`)}${tile('Frei für feste IPs', nf(fO.length), fO.length ? `nächste freie: ${net}.${fO[0]}` : 'außerhalb des DHCP-Bereichs')}` : tile('Frei', nf(free.length))}</div>
+      <div class="tiles">${tile('Vergeben', nf(used.length), `${nf(used.filter((x) => x.l.some((e) => e.online)).length)} online, ${nf(cnt.gone)} offline`)}${isHome ? `${tile('DHCP-Bereich', `${pad(R.a)} bis ${pad(R.b)}`, R.set ? `${nf(size)} Adressen` : 'Werkseinstellung angenommen')}${tile('Frei im DHCP-Bereich', nf(fD.length), `${nf(full)} % belegt`)}${tile('Frei für feste IPs', nf(fO.length), fO.length ? `nächste freie: ${net}.${fO[0]}` : 'außerhalb des DHCP-Bereichs')}` : tile('Frei', nf(free.length))}</div>
+      ${lost.length ? `<div style="margin-top:14px">${this.fd([{ l: 'warn', t: `${plural(lost.length, 'Gerät', 'Geräte')} ohne gemeldete IP`, d: `${lost.slice(0, 4).map((e) => e.name).join(', ')}${lost.length > 4 ? ` und ${lost.length - 4} weitere` : ''}. ${lost.length === 1 ? 'Die Adresse kann' : 'Die Adressen können'} unten fälschlich als frei erscheinen. Tippe auf die passende Adresse und ordne das Gerät zu.` }])}</div>` : ''}
       ${dups.length ? `<div style="margin-top:14px">${this.fd(dups.map((x) => ({ l: 'crit', t: `${net}.${x.o} ist doppelt vergeben`, d: `${x.l.filter((e) => e.online).map((e) => e.name).join(' und ')} nutzen dieselbe Adresse. Gib einem der Geräte eine andere.` })))}</div>` : ''}
       ${isHome && full >= 85 ? `<div style="margin-top:14px">${this.fd([{ l: 'warn', t: `Der DHCP-Bereich ist zu ${nf(full)} % belegt`, d: 'Neue Geräte bekommen bald keine Adresse mehr. Vergrößere den Bereich oder räume alte Geräte auf.' }])}</div>` : ''}
       <div class="sec"><h3>Belegungsplan</h3><div class="ipl">${isHome ? lg('background:color-mix(in srgb,var(--s2) 30%,transparent)', 'DHCP-Bereich') : ''}${lg(mix('--s1', 42), 'dynamisch')}${lg(mix('--s3', 48), 'fest')}${lg('box-shadow:inset 0 0 0 2px var(--s1)', 'offline')}${lg('background:var(--tx)', 'FRITZ!Box')}${lg('background:var(--fill2)', 'frei')}</div>
       <div class="ipm">${Array.from({ length: 256 }, (_, o) => cell(o)).join('')}</div>
-      ${sel ? `<div class="note"><b>${net}.${sel}</b> ${S ? `${esc(S.l.map((e) => e.name).join(', '))}${S.gone ? ', gerade offline' : ''}` : `ist frei${!isHome ? '' : inD(sel) ? ' und liegt im DHCP-Bereich. Die FRITZ!Box kann sie jederzeit automatisch vergeben.' : ' und liegt außerhalb des DHCP-Bereichs. Sie eignet sich für eine Adresse, die du am Gerät selbst einträgst.'}`}</div>` : ''}</div>
+      <div class="btns" style="margin-top:18px"><button class="btn" data-act="m" data-v="bulk">${icon('pin')}Feste IPs eintragen</button><button class="btn" data-act="m" data-v="dhcp">${icon('sliders')}DHCP-Bereich ändern</button></div>
+      <div class="cap" style="margin-top:14px">Tippe auf eine Adresse, um das Gerät zu sehen oder sie als vergeben einzutragen.</div></div>
       <div class="sec"><h3>Belegung im Einzelnen</h3>${this.chips('f', F, [['all', 'Alle', cnt.all], ['fix', 'Fest', cnt.fix], ['dyn', 'Dynamisch', cnt.dyn], ['gone', 'Offline', cnt.gone], ['free', 'Frei', cnt.free]])}<input type="search" placeholder="Name, IP, MAC oder Hersteller" aria-label="IP-Adressen durchsuchen"></div>
       ${parts || '<div class="empty">Keine Adresse passt zu dieser Auswahl.</div>'}${this.failNote()}
-      ${this.note(`${isHome && !R.set ? '<b>DHCP-Bereich prüfen:</b> Home Assistant bekommt ihn von der FRITZ!Box nicht mitgeteilt. Angenommen ist die Werkseinstellung. Den echten Bereich findest du in der FRITZ!Box unter Heimnetz → Netzwerk → Netzwerkeinstellungen in den erweiterten Einstellungen bei IPv4. Trage ihn im Editor dieser Karte ein.<br><br>' : ''}<b>Feste IPs:</b> Adressen außerhalb des DHCP-Bereichs gelten automatisch als fest. Hast du einem Gerät in der FRITZ!Box dauerhaft eine Adresse innerhalb des Bereichs zugewiesen, markiere es mit der Nadel.<br><br><b>Frei</b> heißt: Die FRITZ!Box kennt kein Gerät mit dieser Adresse.${noIp.length ? ` Ohne IP-Adresse gemeldet: ${plural(noIp.length, 'Gerät', 'Geräte')}.` : ''}`)}`;
+      ${this.note(`${isHome && !R.set ? '<b>DHCP-Bereich prüfen:</b> Home Assistant bekommt ihn von der FRITZ!Box nicht mitgeteilt. Angenommen ist die Werkseinstellung. Mit „DHCP-Bereich ändern“ trägst du deinen ein.<br><br>' : ''}<b>Feste IPs:</b> Adressen außerhalb des DHCP-Bereichs gelten automatisch als fest. Hast du einem Gerät in der FRITZ!Box dauerhaft eine Adresse innerhalb des Bereichs zugewiesen, markiere es mit der Nadel.<br><br><b>Frei</b> heißt: Home Assistant kennt kein Gerät mit dieser Adresse. Offline-Geräte liefert die FRITZ!Box teils ohne IP. War ein Gerät einmal online, merkt sich die Karte seine Adresse. Alle anderen trägst du selbst ein.`)}`;
     }
     act(a, v, el) {
-      if (a === 'cell') { const { M, home } = this.nets(), l = M.get(M.has(this.ui.net) ? this.ui.net : home).get(Number(v)); this.ui.cell = this.ui.cell === v ? '' : v; const D = l?.filter((e) => e.c) || []; if (l?.length === 1 && D.length) { super.act('sheet', D[0].c.key, el); return; } this.draw(); }
+      const val = (n) => this.shadowRoot.querySelector(`[name=${n}]`)?.value.trim() || '', edit = (fn) => { this.fail = null; return editBook(this.hass, fn).then(() => { this.clear(); this.draw(); }, (e) => { this.fail = e?.message || String(e); this.draw(); }); };
+      if (a === 'cell') { const { M, home } = this.nets(), l = M.get(M.has(this.ui.net) ? this.ui.net : home).get(Number(v)); this.fail = null; if (l?.length === 1 && l[0].c && !l[0].old) super.act('sheet', l[0].key, el); else { this.ui.cell = v; this.draw(); } }
+      else if (a === 'sheet') { this.ui.cell = ''; super.act(a, v, el); }
+      else if (a === 'm') { this.fail = null; this.ui.m = v; this.draw(); }
+      else if (a === 'res') { const n = val('rn') || 'Fest vergeben'; edit((b) => { b.res[v] = n; }); }
+      else if (a === 'assign') { const { M, home, lost } = this.nets(), ip = `${M.has(this.ui.net) ? this.ui.net : home}.${this.ui.cell}`, e = lost.find((x) => x.mac === v); if (e) edit((b) => { b.dev[v] = { ip, ap: b.dev[v]?.ap || '' }; b.res[ip] = e.name; }); }
+      else if (a === 'unres') { const { M } = this.nets(), m = /^(.*)\.(\d+)$/.exec(v), old = (M.get(m[1])?.get(+m[2]) || []).filter((e) => e.old).map((e) => e.mac); edit((b) => { delete b.res[v]; old.forEach((k) => delete b.dev[k]); }); }
+      else if (a === 'dhcpsave') { const x = Number(val('da')), y = Number(val('db')); if (!(x >= 1 && x <= 254 && y >= 1 && y <= 254 && x < y)) { this.fail = 'Bitte zwei Zahlen von 1 bis 254 eingeben, die erste kleiner als die zweite.'; this.draw(); } else edit((b) => { b.dhcp = { a: x, b: y }; }); }
+      else if (a === 'bulksave') { const L = parseIps(val('bulk'), this.nets().home); if (!Object.keys(L).length) { this.fail = 'Keine IP-Adresse gefunden.'; this.draw(); } else edit((b) => Object.assign(b.res, L)); }
       else { if (a === 'net') this.ui.cell = ''; super.act(a, v, el); }
     }
   }

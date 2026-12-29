@@ -88,7 +88,7 @@ Alle Optionen sind freiwillig und im visuellen Editor einstellbar. Jede Karte ke
 | `tariff_down`, `tariff_up` | Gebuchte Geschwindigkeit in Mbit/s | – |
 | `hide_ip` | Öffentliche IP-Adresse erst nach Antippen zeigen | `false` |
 | `sections` | Auswahl aus `wifi`, `guest`, `access`, `ports`, `calls` | alle |
-| `dhcp_start`, `dhcp_end` | DHCP-Bereich, letzte Zahl der IP-Adresse | `20`, `200` |
+| `dhcp_start`, `dhcp_end` | DHCP-Bereich, letzte Zahl der IP-Adresse | in der Karte einstellbar, sonst `20`, `200` |
 | `reserved` | Weitere belegte Adressen, z. B. `"6": Netzwerk-Switch` | – |
 | `vendor_lookup` | Herstellerliste aus dem Internet laden | `true` |
 
@@ -105,6 +105,10 @@ Die Karten laufen im Browser und lesen ausschließlich Daten aus Home Assistant.
 - Abschalten: `vendor_lookup: false` bei jeder Karte setzen, die Hersteller nutzt. Das sind Überblick, Verbindungen, Analyse, Aktivität, Geräteverwaltung und IP-Adressen.
 - Ohne Internet: die Liste als `/config/www/oui.json` ablegen, sie hat Vorrang.
 
+## Was die Karten speichern
+
+Letzte bekannte IP-Adresse und Zugangspunkt je Gerät, eingetragene feste IPs und der DHCP-Bereich liegen im Benutzerprofil von Home Assistant (`frontend.user_data`) und gelten damit je Benutzer. Die Markierungen „Bekannt“ und „Feste IP“ sind Labels in Home Assistant.
+
 ## Was die Karten verändern
 
 Schalten, Neustart, Umbenennen, Deaktivieren und Löschen passieren nur auf Tippen. Ausschalten, Neustart und Sammelaktionen brauchen eine zweite Bestätigung. Aufräumen und Umbenennen erfordern Administratorrechte.
@@ -113,8 +117,8 @@ Solange die FRITZ!Box ein Gerät in ihrer Liste führt, bleibt es auch für die 
 
 ## Grenzen
 
-- Den DHCP-Bereich und in der FRITZ!Box fest zugewiesene Adressen liefert die Integration nicht. Der Bereich wird in der Karte eingetragen, feste Adressen innerhalb des Bereichs werden dort markiert (Label „Feste IP“ in Home Assistant).
-- „Frei“ bedeutet, dass die FRITZ!Box kein Gerät mit dieser Adresse kennt.
+- Den DHCP-Bereich und in der FRITZ!Box fest zugewiesene Adressen liefert die Integration nicht. Beides lässt sich in der Karte „IP-Adressen“ eintragen, feste IPs auch als Liste.
+- Offline-Geräte meldet die FRITZ!Box teils ohne IP. War ein Gerät einmal online, merkt sich die Karte seine letzte Adresse. „Frei“ bedeutet, dass Home Assistant kein Gerät mit dieser Adresse kennt.
 - Der Belegungsplan zeigt Netze mit 254 Adressen (Subnetzmaske 255.255.255.0).
 - Funkband (2,4 oder 5 GHz) je Gerät und die Anbindung der Repeater untereinander liefert die Integration nicht.
 - Wechsel des Zugangspunkts werden stichprobenartig aus dem Verlauf gelesen. Zeiten sind ungefähr, sehr kurze Wechsel können fehlen.
