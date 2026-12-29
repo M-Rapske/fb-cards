@@ -1,7 +1,7 @@
-# FRITZ!Box Dashboard v2.2 – in den Raw-Konfigurationseditor eines leeren Dashboards einfügen
+# FRITZ!Box dashboard – paste into the raw configuration editor of an empty dashboard
 views:
-  - title: Überblick
-    path: ueberblick
+  - title: Overview
+    path: overview
     icon: mdi:home-analytics
     type: sections
     max_columns: 2
@@ -19,8 +19,8 @@ views:
       - type: grid
         cards:
           - type: custom:fritz-activity-card
-  - title: Verbindungen
-    path: verbindungen
+  - title: Connections
+    path: connections
     icon: mdi:lan
     type: sections
     max_columns: 2
@@ -32,8 +32,8 @@ views:
             group_by: ap
             grid_options:
               columns: full
-  - title: Geräte
-    path: geraete
+  - title: Devices
+    path: devices
     icon: mdi:devices
     type: sections
     max_columns: 2
@@ -44,8 +44,8 @@ views:
           - type: custom:fritz-devices-card
             grid_options:
               columns: full
-  - title: IP-Adressen
-    path: ip-adressen
+  - title: IP addresses
+    path: ip-addresses
     icon: mdi:ip-network
     type: sections
     max_columns: 2
@@ -54,16 +54,16 @@ views:
         column_span: 2
         cards:
           - type: custom:fritz-ip-card
-            # DHCP-Bereich aus der FRITZ!Box eintragen (letzte Zahl der IP) und # entfernen:
+            # Enter the DHCP range of your FRITZ!Box (last number of the IP) and remove the #:
             # dhcp_start: 20
             # dhcp_end: 200
-            # Adressen reservieren, die die FRITZ!Box nicht kennt:
+            # Reserve addresses the FRITZ!Box does not know:
             # reserved:
-            #   "6": Netzwerk-Switch
+            #   "6": Network switch
             grid_options:
               columns: full
-  - title: Analyse
-    path: analyse
+  - title: Analysis
+    path: analysis
     icon: mdi:magnify-scan
     type: sections
     max_columns: 2
@@ -81,15 +81,15 @@ views:
       - type: grid
         cards:
           - type: custom:fritz-line-card
-            # Gebuchte Geschwindigkeit in Mbit/s eintragen und # entfernen:
+            # Enter your subscribed speed in Mbit/s and remove the #:
             # tariff_down: 250
             # tariff_up: 40
       - type: grid
         cards:
           - type: custom:fritz-traffic-card
             hours: "6"
-  - title: Steuerung
-    path: steuerung
+  - title: Controls
+    path: controls
     icon: mdi:tune
     type: sections
     max_columns: 2

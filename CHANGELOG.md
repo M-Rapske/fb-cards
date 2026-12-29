@@ -1,4 +1,18 @@
-# Änderungen
+# Changelog / Änderungen
+
+## 2.5.0
+
+**English**
+
+- Interface in English, German, Dutch, French, Italian, Spanish and Polish, following your Home Assistant profile
+- Dates, times and numbers follow the profile language and time format
+- README, dashboard and issue form in English and German
+
+**Deutsch**
+
+- Oberfläche auf Deutsch, Englisch, Niederländisch, Französisch, Italienisch, Spanisch und Polnisch, passend zum Home-Assistant-Profil
+- Datum, Uhrzeit und Zahlen folgen Sprache und Zeitformat des Profils
+- README, Dashboard und Fehlerformular auf Englisch und Deutsch
 
 ## 2.4.0
 

@@ -1,6 +1,6 @@
 /**
- * FRITZ!Box Karten für Home Assistant – v2.4.0
- * Elf Lovelace-Karten für die Integration "FRITZ!Box Tools" (Domain: fritz).
+ * FRITZ!Box Karten für Home Assistant – v2.5.0
+ * Elf Lovelace-Karten / eleven dashboard cards für die Integration "FRITZ!Box Tools" (Domain: fritz).
  * https://github.com/M-Rapske/fritzbox-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
  *
@@ -17,15 +17,31 @@
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.4.0';
+  const VERSION = '2.5.0';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
+
+  /* ───────────── Sprache ───────────── */
+  // Die deutschen Texte sind zugleich die Schlüssel / the German texts double as keys. Tabelle: MSG
+  const LANGS = ['de', 'en', 'nl', 'fr', 'it', 'es', 'pl'];
+  let LANG = 'en', LOC = 'en', H12, UNKNOWN_AP = '', DICT = null;
+  const tt = (key, ...a) => { const t = LANG === 'de' ? key.split('#')[0] : DICT?.get(key)?.[LANGS.indexOf(LANG) - 1] || DICT?.get(key)?.[0] || key; if (t.includes('^')) { const [few, more] = t.split('^'); MANY.set(few, more); return few; } return a.length ? t.replace(/\{(\d)\}/g, (_, i) => a[i] ?? '') : t; };
+  const MANY = new Map();
+  const BAND = { '2G': '2.4 GHz', '5G': '5 GHz', '6G': '6 GHz' };
+  function setLang(l, h12) {
+    const loc = String(l || 'en').replace('_', '-'), n = loc.split('-')[0].toLowerCase(), next = LANGS.includes(n) ? n : 'en';
+    if (setLang.id === `${loc}|${h12}`) return false;
+    setLang.id = `${loc}|${h12}`; LANG = next; H12 = h12; LOC = loc; try { new Intl.NumberFormat(LOC); } catch (e) { LOC = LANG; }
+    UNKNOWN_AP = tt('Zugangspunkt unbekannt'); BAND['2G'] = `${(2.4).toLocaleString(LOC)} GHz`;
+    return true;
+  }
+  const hassLang = (h) => setLang(h.locale?.language || h.language, { 12: true, 24: false }[h.locale?.time_format]);
 
   /* ───────────── Hilfen ───────────── */
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const bad = (s) => s == null || s === '' || s === 'unavailable' || s === 'unknown';
   const num = (st) => { if (!st || bad(st.state)) return null; const n = Number(st.state); return Number.isFinite(n) ? n : null; };
-  const nf = (n, d = 0) => n == null ? '–' : n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const plural = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
+  const nf = (n, d = 0) => n == null ? '–' : n.toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d });
+  const plural = (n, one, many) => `${nf(n)} ${n === 1 ? one : MANY.has(many) && new Intl.PluralRules(LANG).select(n) === 'many' ? MANY.get(many) : many}`;
   const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 
   // Umrechnung nach Mbit/s bzw. GB – Einheiten lassen sich in HA pro Entität ändern
@@ -42,49 +58,49 @@
   const fDur = (ms) => {
     if (ms == null || !Number.isFinite(ms)) return '–';
     const m = Math.round(Math.max(0, ms) / MIN);
-    if (m < 1) return 'unter 1 Min.';
-    if (m < 60) return `${m} Min.`;
+    if (m < 1) return tt('unter 1 Min.');
+    if (m < 60) return `${tt('{0} Min.', m)}`;
     const h = Math.floor(m / 60);
-    if (h < 24) return `${h} Std. ${m % 60} Min.`;
+    if (h < 24) return `${tt('{0} Std. {1} Min.', h, m % 60)}`;
     const d = Math.floor(h / 24);
-    return `${d} ${d === 1 ? 'Tag' : 'Tage'} ${h % 24} Std.`;
+    return `${tt('{0} {1} {2} Std.', d, d === 1 ? tt('Tag') : tt('Tage'), h % 24)}`;
   };
-  const fTime = (t) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  const fDate = (t) => new Date(t).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const fTime = (t) => new Date(t).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', hour12: H12 });
+  const fDate = (t) => new Date(t).toLocaleString(LOC, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: H12 });
   const since = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? Date.now() - t : null; };
 
   /* ───────────── Icons (eigene, 24er Raster) ───────────── */
   const I = {
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
-    down: '<path d="M12 4v15M6 13l6 6 6-6"/>', up: '<path d="M12 20V5M6 11l6-6 6 6"/>',
+    down: `<path d="M12 4v15M6 13l6 6 6-6"/>`, up: `<path d="M12 20V5M6 11l6-6 6 6"/>`,
     ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
-    warn: '<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>',
+    warn: `<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>`,
     bad: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
-    wifi: '<path d="M2.5 9.5a14 14 0 0119 0M5.8 13a9 9 0 0112.4 0M9 16.4a4.4 4.4 0 016 0"/><path d="M12 19.8v.1"/>',
+    wifi: `<path d="M2.5 9.5a14 14 0 0119 0M5.8 13a9 9 0 0112.4 0M9 16.4a4.4 4.4 0 016 0"/><path d="M12 19.8v.1"/>`,
     lan: '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>',
     box: '<rect x="3" y="12" width="18" height="7" rx="2"/><path d="M7 15.5v.1M10.5 15.5v.1M7 12L5 5M17 12l2-7"/>',
-    chart: '<path d="M4 4v16h16"/><path d="M7.5 15l3.5-5 3 3 5-7"/>',
-    line: '<path d="M2.5 12h4l2.5-7 5 14 2.5-7h5"/>',
+    chart: `<path d="M4 4v16h16"/><path d="M7.5 15l3.5-5 3 3 5-7"/>`,
+    line: `<path d="M2.5 12h4l2.5-7 5 14 2.5-7h5"/>`,
     scan: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
-    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
-    refresh: '<path d="M20 5v5h-5M4 19v-5h5"/><path d="M5.5 9.5A7.5 7.5 0 0119 8l1 2M18.500 14.500A7.500 7.500 0 015 16l-1-2"/>',
-    power: '<path d="M12 3v8"/><path d="M6.500 6.500a8 8 0 1011 0"/>',
-    chev: '<path d="M7 10l5 5 5-5"/>', out: '<path d="M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9"/>',
-    port: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
-    phone: '<path d="M6 3h3l2 5-2.500 1.500a11 11 0 006 6L16 13l5 2v3c0 2-1.500 3-3 3C10 21 3 14 3 6c0-1.500 1-3 3-3z"/>',
+    sliders: `<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`,
+    refresh: `<path d="M20 5v5h-5M4 19v-5h5"/><path d="M5.5 9.5A7.5 7.5 0 0119 8l1 2M18.500 14.500A7.500 7.500 0 015 16l-1-2"/>`,
+    power: `<path d="M12 3v8"/><path d="M6.500 6.500a8 8 0 1011 0"/>`,
+    chev: `<path d="M7 10l5 5 5-5"/>`, out: `<path d="M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9"/>`,
+    port: `<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>`,
+    phone: `<path d="M6 3h3l2 5-2.500 1.500a11 11 0 006 6L16 13l5 2v3c0 2-1.500 3-3 3C10 21 3 14 3 6c0-1.500 1-3 3-3z"/>`,
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 3.500-7 8-7s8 2 8 7"/>',
-    tick: '<path d="M5 12.5l4.500 4.500L19 7.500"/>',
-    pin: '<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/>',
+    tick: `<path d="M5 12.5l4.500 4.500L19 7.500"/>`,
+    pin: `<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/>`,
     phone2: '<rect x="7" y="2.500" width="10" height="19" rx="2.500"/><path d="M11 18.500h2"/>', tablet: '<rect x="4.500" y="3" width="15" height="18" rx="2.500"/><path d="M11 18h2"/>',
     laptop: '<rect x="4.500" y="5" width="15" height="10.500" rx="1.500"/><path d="M2.500 19h19"/>', tv: '<rect x="2.500" y="4.500" width="19" height="12.500" rx="2"/><path d="M8 20.500h8"/>',
-    printer: '<path d="M7 8V3.500h10V8M7 17H4V9.500A1.500 1.500 0 015.500 8h13A1.500 1.500 0 0120 9.500V17h-3"/><path d="M7 14h10v6.500H7z"/>', cam: '<rect x="2.500" y="6.500" width="13" height="11" rx="2"/><path d="M15.500 11l6-3v8l-6-3"/>',
+    printer: `<path d="M7 8V3.500h10V8M7 17H4V9.500A1.500 1.500 0 015.500 8h13A1.500 1.500 0 0120 9.500V17h-3"/><path d="M7 14h10v6.500H7z"/>`, cam: '<rect x="2.500" y="6.500" width="13" height="11" rx="2"/><path d="M15.500 11l6-3v8l-6-3"/>',
     speaker: '<rect x="6" y="2.500" width="12" height="19" rx="2.500"/><circle cx="12" cy="14.500" r="3.500"/><path d="M12 6.800v.1"/>', server: '<rect x="3.500" y="4" width="17" height="7" rx="2"/><rect x="3.500" y="13" width="17" height="7" rx="2"/><path d="M7.500 7.500v.1M7.500 16.500v.1"/>',
     game: '<rect x="2.500" y="7" width="19" height="10.500" rx="5"/><path d="M8 10.200v4M6 12.200h4M15.500 11.200v.1M17.500 13.400v.1"/>', robot: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="9.500" r="2.500"/><path d="M5 16h14"/>',
-    thermo: '<path d="M10 14V5.500a2 2 0 014 0V14a4 4 0 11-4 0z"/><path d="M12 10v7"/>', bulb: '<path d="M9 17c0-2.500-3-3.500-3-7.500a6 6 0 0112 0c0 4-3 5-3 7.500zM10 20.500h4"/>', plug: '<path d="M8.500 3v5M15.500 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/>',
-    help: '<path d="M8.500 9a3.600 3.600 0 117 1c0 2.500-3.500 2.700-3.500 5M12 18.800v.1"/>',
-    x: '<path d="M6 6l12 12M18 6L6 18"/>',
-    eye: '<path d="M2 12c3-5 6.500-7 10-7s7 2 10 7c-3 5-6.500 7-10 7s-7-2-10-7z"/><circle cx="12" cy="12" r="3"/>',
+    thermo: `<path d="M10 14V5.500a2 2 0 014 0V14a4 4 0 11-4 0z"/><path d="M12 10v7"/>`, bulb: `<path d="M9 17c0-2.500-3-3.500-3-7.500a6 6 0 0112 0c0 4-3 5-3 7.500zM10 20.500h4"/>`, plug: `<path d="M8.500 3v5M15.500 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/>`,
+    help: `<path d="M8.500 9a3.600 3.600 0 117 1c0 2.500-3.500 2.700-3.500 5M12 18.800v.1"/>`,
+    x: `<path d="M6 6l12 12M18 6L6 18"/>`,
+    eye: `<path d="M2 12c3-5 6.500-7 10-7s7 2 10 7c-3 5-6.500 7-10 7s-7-2-10-7z"/><circle cx="12" cy="12" r="3"/>`,
   };
   const icon = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || I.info}</svg>`;
 
@@ -155,7 +171,6 @@
     return cache.m;
   }
 
-  const UNKNOWN_AP = 'Zugangspunkt unbekannt';
   function clientList(hass, model) {
     const S = hass.states, out = [];
     for (const c of model.clients) {
@@ -175,21 +190,21 @@
       });
       out[out.length - 1] = remember(hass, out[out.length - 1]);
     }
-    return out.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+    return out.sort((a, b) => a.name.localeCompare(b.name, LOC, { numeric: true }));
   }
 
   /* ───────────── Bewertung ───────────── */
   const sigLevel = (s, cfg = {}) => {
     const weak = cfg.signal_weak ?? -75, ok = cfg.signal_ok ?? -67;
     if (s == null) return null;
-    if (s >= ok + 10) return { n: 4, c: 'good', t: 'sehr gut' };
-    if (s >= ok) return { n: 3, c: 'good', t: 'gut' };
-    if (s >= weak) return { n: 2, c: 'warn', t: 'mittel' };
-    return { n: 1, c: 'crit', t: 'schwach' };
+    if (s >= ok + 10) return { n: 4, c: 'good', t: tt('sehr gut') };
+    if (s >= ok) return { n: 3, c: 'good', t: tt('gut') };
+    if (s >= weak) return { n: 2, c: 'warn', t: tt('mittel') };
+    return { n: 1, c: 'crit', t: tt('schwach') };
   };
   const bars = (s, cfg) => {
     const l = sigLevel(s, cfg); if (!l) return '';
-    return `<svg class="bars ${l.c}" viewBox="0 0 18 14" role="img" aria-label="Signal ${l.t}">${[0, 1, 2, 3].map((i) => `<rect class="${i < l.n ? 'on' : ''}" x="${i * 4.700}" y="${10 - i * 3.200}" width="3.200" height="${4 + i * 3.200}" rx="1"/>`).join('')}</svg>`;
+    return `<svg class="bars ${l.c}" viewBox="0 0 18 14" role="img" aria-label="${tt('Signal {0}', l.t)}">${[0, 1, 2, 3].map((i) => `<rect class="${i < l.n ? 'on' : ''}" x="${i * 4.700}" y="${10 - i * 3.200}" width="3.200" height="${4 + i * 3.200}" rx="1"/>`).join('')}</svg>`;
   };
   const pill = (c, t) => `<span class="pill ${c}">${icon({ good: 'ok', warn: 'warn', crit: 'bad' }[c] || 'info')}${esc(t)}</span>`;
 
@@ -235,8 +250,8 @@
     const x = (t) => L + (t - t0) / (t1 - t0) * (w - L - R), y = (v) => h - B - v / top * (h - T - B);
     const grid = [0, .5, 1].map((k) => `<line class="grid" x1="${L}" x2="${w - R}" y1="${y(top * k)}" y2="${y(top * k)}"/><text class="ax" x="${L - 6}" y="${y(top * k) + 3.5}" text-anchor="end">${nf(top * k, top * k < 10 && (top * k) % 1 ? 1 : 0)}</text>`).join('');
     const n = w < 420 ? 3 : 5;
-    const ticks = Array.from({ length: n }, (_, i) => { const t = t0 + (t1 - t0) * i / (n - 1); return `<text class="ax" x="${x(t)}" y="${h - 4}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${long ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : fTime(t)}</text>`; }).join('');
-    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Verlauf ${series.map((s) => s.name).join(' und ')} in Mbit/s">${grid}${ticks}${series.map((s) => `<path class="ar ${s.c}" d="${areaOf(s.pts, x, y, h - B)}"/><path class="ln ${s.c}" d="${pathOf(s.pts, x, y)}"/>`).join('')}</svg>`;
+    const ticks = Array.from({ length: n }, (_, i) => { const t = t0 + (t1 - t0) * i / (n - 1); return `<text class="ax" x="${x(t)}" y="${h - 4}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${long ? new Date(t).toLocaleDateString(LOC, { day: '2-digit', month: '2-digit' }) : fTime(t)}</text>`; }).join('');
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${tt('Verlauf {0} in Mbit/s', series.map((s) => s.name).join(tt(' und ')))}">${grid}${ticks}${series.map((s) => `<path class="ar ${s.c}" d="${areaOf(s.pts, x, y, h - B)}"/><path class="ln ${s.c}" d="${pathOf(s.pts, x, y)}"/>`).join('')}</svg>`;
   }
   const areaOf = (pts, x, y, base) => { let d = '', run = []; const end = () => { if (run.length > 1) d += `${pathOf(run, x, y)}L${x(run[run.length - 1][0]).toFixed(1)} ${base}L${x(run[0][0]).toFixed(1)} ${base}Z`; run = []; }; for (const p of pts) p[1] == null ? end() : run.push(p); end(); return d; };
   function spark(pts, c, w = 120, h = 30, lo, hi) {
@@ -340,20 +355,20 @@
     const why = [], tips = [], weak = cfg.signal_weak ?? -75, ok = cfg.signal_ok ?? -67; let pen = 0;
     const sig = h.sig ?? c.signal, n = h.drops.length, perDay = n / days;
     if (c.kind !== 'lan' && sig != null) {
-      if (sig < weak) { pen += sig < weak - 7 ? 60 : 46; why.push('Schwaches Signal'); }
-      else if (sig < ok) { pen += 22; why.push('Mittleres Signal'); }
-      if (h.min != null && h.max != null && h.max - h.min > 20 && sig < ok) { pen += 8; why.push('Signal schwankt'); }
+      if (sig < weak) { pen += sig < weak - 7 ? 60 : 46; why.push(tt('Schwaches Signal')); }
+      else if (sig < ok) { pen += 22; why.push(tt('Mittleres Signal')); }
+      if (h.min != null && h.max != null && h.max - h.min > 20 && sig < ok) { pen += 8; why.push(tt('Signal schwankt')); }
     }
-    if (n) { pen += n === 1 ? 5 : Math.min(55, 4 + perDay * 8); why.push(plural(n, 'Aussetzer', 'Aussetzer')); }
-    if (c.kind === 'wlan' && c.down != null && c.maxDown > 50 && c.down / c.maxDown < 0.15) { pen += 10; why.push('Niedrige Linkrate'); }
-    if (sig != null && sig < ok && c.kind !== 'lan') tips.push('Bring das Gerät näher an einen Zugangspunkt oder stell einen Repeater auf halber Strecke auf.', 'Prüfe, ob es am nächstgelegenen Zugangspunkt hängt. WLAN am Gerät aus- und wieder einschalten erzwingt eine neue Wahl.');
-    if (sig != null && sig < ok && (c.band === '5 GHz' || c.band === '6 GHz')) tips.push(`Das Gerät funkt gerade mit ${c.band}. Auf 2,4 GHz reicht das Signal weiter und kommt besser durch Wände.`);
+    if (n) { pen += n === 1 ? 5 : Math.min(55, 4 + perDay * 8); why.push(plural(n, tt('Aussetzer#1'), tt('Aussetzer'))); }
+    if (c.kind === 'wlan' && c.down != null && c.maxDown > 50 && c.down / c.maxDown < 0.15) { pen += 10; why.push(tt('Niedrige Linkrate')); }
+    if (sig != null && sig < ok && c.kind !== 'lan') tips.push(tt('Bring das Gerät näher an einen Zugangspunkt oder stell einen Repeater auf halber Strecke auf.'), tt('Prüfe, ob es am nächstgelegenen Zugangspunkt hängt. WLAN am Gerät aus- und wieder einschalten erzwingt eine neue Wahl.'));
+    if (sig != null && sig < ok && (c.band === '5 GHz' || c.band === '6 GHz')) tips.push(`${tt('Das Gerät funkt gerade mit {0}. Auf 2,4 GHz reicht das Signal weiter und kommt besser durch Wände.', c.band)}`);
     if (n > 1) {
-      if (c.kind === 'lan') tips.push('Tausche Netzwerkkabel und Port.', 'Stell den LAN-Port der FRITZ!Box von „Green Mode“ auf „Power Mode“.', 'Prüfe den Energiesparmodus der Netzwerkkarte.');
-      else if (sig == null || sig >= ok) tips.push('Häufige Ursachen sind Energiesparmodus, ein schwaches Netzteil oder alte Firmware des Geräts.', 'Den Abmeldegrund zeigt die FRITZ!Box unter System → Ereignisse → WLAN.');
-      else tips.push('Prüfe in der FRITZ!Box unter WLAN → Funkkanal die Belegung und lass den Kanal automatisch setzen.');
+      if (c.kind === 'lan') tips.push(tt('Tausche Netzwerkkabel und Port.'), tt('Stell den LAN-Port der FRITZ!Box von „Green Mode“ auf „Power Mode“.'), tt('Prüfe den Energiesparmodus der Netzwerkkarte.'));
+      else if (sig == null || sig >= ok) tips.push(tt('Häufige Ursachen sind Energiesparmodus, ein schwaches Netzteil oder alte Firmware des Geräts.'), tt('Den Abmeldegrund zeigt die FRITZ!Box unter System → Ereignisse → WLAN.'));
+      else tips.push(tt('Prüfe in der FRITZ!Box unter WLAN → Funkkanal die Belegung und lass den Kanal automatisch setzen.'));
     }
-    if (c.kind === 'lan' && c.maxDown != null && c.maxDown <= 100) tips.push('Die LAN-Verbindung läuft mit höchstens 100 Mbit/s. Kann das Gerät mehr, liegt es oft am Kabel oder am Port.');
+    if (c.kind === 'lan' && c.maxDown != null && c.maxDown <= 100) tips.push(tt('Die LAN-Verbindung läuft mit höchstens 100 Mbit/s. Kann das Gerät mehr, liegt es oft am Kabel oder am Port.'));
     const score = Math.max(0, Math.round(100 - pen)), blind = c.kind !== 'lan' && sig == null;
     return { score, why, tips, blind, sig, cls: score < 55 ? 'crit' : score < 80 ? 'warn' : blind ? 'none' : 'good' };
   }
@@ -396,27 +411,29 @@
       }
     } finally { oui.busy = false; oui.subs.forEach((f) => f()); }
   }
-  const HINTS = [[/iphone/i, 'iPhone'], [/ipad/i, 'iPad'], [/macbook|imac|mac-?mini/i, 'Mac'], [/apple.?tv/i, 'Apple TV'], [/bambu/i, '3D-Drucker'], [/shelly|allterco/i, 'Shelly-Schaltgerät'], [/tasmota|esphome|^esp[-_]/i, 'Smart-Home-Gerät'], [/tuya/i, 'Smart-Home-Gerät (Tuya)'],
-    [/fire.?tv|kindle|echo|amazon/i, 'Amazon-Gerät, etwa Echo oder Fire TV'], [/chromecast|google.?(home|nest)|nest/i, 'Google-Lautsprecher oder Chromecast'], [/sonos/i, 'Sonos-Lautsprecher'], [/playstation|nintendo|xbox/i, 'Spielkonsole'], [/synology|diskstation|qnap/i, 'NAS'], [/raspberry/i, 'Raspberry Pi'],
-    [/brother|canon|epson|kyocera|printer|drucker/i, 'Drucker'], [/bravia|webos|lgwebostv|samsung.?tv|smart.?tv/i, 'Fernseher'], [/roborock|dreame|roomba|irobot|ecovacs/i, 'Saugroboter'], [/hikvision|dahua|reolink|camera|kamera/i, 'Kamera'], [/vmware|qemu|virtualbox|proxmox/i, 'Virtuelle Maschine'], [/^(desktop|laptop)-/i, 'Windows-PC'], [/android|galaxy|pixel|redmi|oneplus/i, 'Android-Gerät'], [/espressif/i, 'Smart-Home-Gerät (ESP-Chip)'], [/signify|philips light/i, 'Hue-Beleuchtung']];
+  const HINTS = () => [[/iphone/i, 'iPhone'], [/ipad/i, 'iPad'], [/macbook|imac|mac-?mini/i, tt('Mac')], [/apple.?tv/i, tt('Apple TV')], [/bambu/i, tt('3D-Drucker')], [/shelly|allterco/i, tt('Shelly-Schaltgerät')], [/tasmota|esphome|^esp[-_]/i, tt('Smart-Home-Gerät')], [/tuya/i, tt('Smart-Home-Gerät (Tuya)')],
+    [/fire.?tv|kindle|echo|amazon/i, tt('Amazon-Gerät, etwa Echo oder Fire TV')], [/chromecast|google.?(home|nest)|nest/i, tt('Google-Lautsprecher oder Chromecast')], [/sonos/i, tt('Sonos-Lautsprecher')], [/playstation|nintendo|xbox/i, tt('Spielkonsole')], [/synology|diskstation|qnap/i, 'NAS'], [/raspberry/i, tt('Raspberry Pi')],
+    [/brother|canon|epson|kyocera|printer|drucker/i, tt('Drucker')], [/bravia|webos|lgwebostv|samsung.?tv|smart.?tv/i, tt('Fernseher')], [/roborock|dreame|roomba|irobot|ecovacs/i, tt('Saugroboter')], [/hikvision|dahua|reolink|camera|kamera/i, tt('Kamera')], [/vmware|qemu|virtualbox|proxmox/i, tt('Virtuelle Maschine')], [/^(desktop|laptop)-/i, tt('Windows-PC')], [/android|galaxy|pixel|redmi|oneplus/i, tt('Android-Gerät')], [/espressif/i, tt('Smart-Home-Gerät (ESP-Chip)')], [/signify|philips light/i, tt('Hue-Beleuchtung')]];
   const GENERIC = [/^pc[-_.]?([0-9a-f]{1,3}[-_.:]){2,}/i, /^([0-9a-f]{2}[-_.:]?){5}[0-9a-f]{2}$/i, /^\d+([-.]\d+){3}$/, /^(android|esp|espressif|device|wlan|host)[-_]?[0-9a-f]{4,}$/i, /^(unknown|unbekannt|localhost|espressif|android|wlan0|null|none|\*|-)?$/i];
-  let knownLabel = 'bekannt', fixedLabel = 'feste_ip';
-  const FIXED = 'Feste IP';
-  const isFixed = (hass, key) => (hass.devices?.[key]?.labels || []).includes(fixedLabel);
-  const KNOWN = 'Bekannt', TRACKED = 'FRITZ!Box Tracked device';
+  let knownLabel = '', fixedLabel = '';
+  // Labels tragen den Namen der Sprache, in der sie angelegt wurden, und werden in jeder Sprache wiedererkannt
+  const variants = (key) => [key, ...(DICT?.get(key) || [])], slug = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const hasLabel = (d, key, id) => (d?.labels || []).some((l) => l === id || variants(key).some((v) => slug(v) === l));
+  const isFixed = (hass, key) => hasLabel(hass.devices?.[key], 'Feste IP', fixedLabel);
+  const TRACKED = 'FRITZ!Box Tracked device';
   function identity(hass, c) {
     const dev = hass.devices?.[c.key], m = hex(c.mac), random = isRandom(c.mac), vendor = oui.map[m.slice(0, 6)] || '';
     // Kennt eine andere Integration dieselbe MAC-Adresse, ist ihr Eintrag genauer
     const sib = !m ? [] : macIndex(hass).get(m) || [], other = sib.find((d) => d.id !== c.key && d.model !== TRACKED && !(d.identifiers || []).some(([x]) => x === 'fritz')) || (dev && dev.model !== TRACKED && (dev.identifiers || []).length ? dev : null);
     const maker = other?.manufacturer && !/^FRITZ!$/.test(other.manufacturer) ? other.manufacturer : vendor;
-    const hint = other?.model || c.model || HINTS.find(([re]) => re.test(c.name) || re.test(c.host) || re.test(maker))?.[1] || (random ? 'Smartphone, Tablet oder Notebook' : '');
-    const generic = GENERIC.some((re) => re.test(c.name.trim())), marked = (dev?.labels || []).some((l) => l === knownLabel), known = !!(marked || dev?.name_by_user || dev?.area_id || other);
+    const hint = other?.model || c.model || HINTS().find(([re]) => re.test(c.name) || re.test(c.host) || re.test(maker))?.[1] || (random ? tt('Smartphone, Tablet oder Notebook') : '');
+    const generic = GENERIC.some((re) => re.test(c.name.trim())), marked = hasLabel(dev, 'Bekannt', knownLabel), known = !!(marked || dev?.name_by_user || dev?.area_id || other);
     const born = (dev?.created_at || 0) * 1000;
     return { maker, vendor, random, hint, sure: !!(other?.model || c.model), generic, marked, known, unclear: !known && (generic || (random && !hint.length) || (born > Date.now() - 7 * DAY && born > 1e12)), born: born > 1e12 ? born : null, other };
   }
-  const GLYPH = [['tablet', /ipad|tablet|kindle|galaxy.?tab/i], ['cam', /kamera|camera|cam\b|webcam|reolink|hikvision|dahua|klingel|doorbell/i], ['speaker', /lautsprecher|speaker|sonos|echo|homepod|google.?home|nest|radio|receiver|soundbar/i], ['tv', /fernseh|tv\b|bravia|webos|chromecast|fire.?tv/i], ['game', /konsole|playstation|\bps[45]\b|xbox|nintendo|switch.?(oled|lite)/i],
-    ['printer', /drucker|printer|brother|canon|epson|kyocera|officejet|laserjet/i], ['server', /\bnas\b|server|synology|diskstation|qnap|raspberry|home.?assistant|proxmox|virtuell/i], ['robot', /saug|wisch|robo(t|rock)|roomba|dreame|mäher/i], ['laptop', /notebook|laptop|macbook|desktop|windows|\bpc\b|^pc[-_\d]|imac|\bmac\b/i], ['phone2', /phone|handy|smartphone|android|pixel|galaxy|redmi|oneplus/i],
-    ['thermo', /thermostat|heiz|klima|temperatur|wärme/i], ['bulb', /lampe|licht|light|hue|leuchte|wled/i], ['plug', /steckdose|plug|shelly|tasmota|esp|smart-home|tuya|wallbox|wasch|trockner|spülmaschine|kühl|zähler|solar|wechselrichter/i]];
+  const GLYPH = [['tablet', /ipad|tablet|kindle|galaxy.?tab/i], ['cam', /kamera|cam[eé]ra|c[aá]mara|cam\b|webcam|reolink|hikvision|dahua|klingel|doorbell/i], ['speaker', /lautsprecher|speaker|enceinte|altoparlante|altavoz|głośnik|sonos|echo|homepod|google.?home|nest|radio|receiver|soundbar/i], ['tv', /fernseh|t[eé]l[eé]vis|telewiz|tv\b|bravia|webos|chromecast|fire.?tv/i], ['game', /konsol|consol|playstation|\bps[45]\b|xbox|nintendo|switch.?(oled|lite)/i],
+    ['printer', /drucker|imprimante|stampante|impresora|drukark|printer|brother|canon|epson|kyocera|officejet|laserjet/i], ['server', /\bnas\b|virtu|wirtu|server|synology|diskstation|qnap|raspberry|home.?assistant|proxmox|virtuell/i], ['robot', /saug|wisch|robo(t|rock)|roomba|dreame|mäher/i], ['laptop', /notebook|laptop|macbook|desktop|windows|\bpc\b|^pc[-_\d]|imac|\bmac\b/i], ['phone2', /phone|smartfon|m[oó]vil|handy|smartphone|android|pixel|galaxy|redmi|oneplus/i],
+    ['thermo', /thermosta|termosta|heiz|klima|temperatur|wärme/i], ['bulb', /lamp|verlicht|[eé]clairage|ill?umin|oświetl|licht|light|hue|leuchte|wled/i], ['plug', /steckdose|smarthome|smart home|domoti|domóti|washing|charger|plug|shelly|tasmota|esp|smart-home|tuya|wallbox|wasch|trockner|spülmaschine|kühl|zähler|solar|wechselrichter/i]];
   const glyph = (c, i) => (!i?.generic && GLYPH.find(([, re]) => re.test(c.name))?.[0]) || GLYPH.find(([, re]) => re.test(`${i?.hint || ''} ${i?.maker || ''}`))?.[0] || (c.kind === 'lan' ? 'lan' : 'wifi');
   let macC = {};
   const macIndex = (hass) => {
@@ -424,7 +441,7 @@
     const m = new Map(); for (const d of Object.values(hass.devices || {})) for (const [t, v] of d.connections || []) if (t === 'mac') { const k = hex(v); m.set(k, [...(m.get(k) || []), d]); }
     macC = { d: hass.devices, m }; return m;
   };
-  const idText = (i, name = '') => [i.maker || (i.random ? 'Zufällige MAC-Adresse' : 'Hersteller unbekannt'), i.hint && !`${i.maker} ${name}`.toLowerCase().includes(i.hint.toLowerCase()) ? (i.sure ? i.hint : `vermutlich ${i.hint}`) : ''].filter(Boolean).join(' · ');
+  const idText = (i, name = '') => [i.maker || (i.random ? tt('Zufällige MAC-Adresse') : tt('Hersteller unbekannt')), i.hint && !`${i.maker} ${name}`.toLowerCase().includes(i.hint.toLowerCase()) ? (i.sure ? i.hint : `${tt('vermutlich {0}', i.hint)}`) : ''].filter(Boolean).join(' · ');
 
   // Wann war ein Gerät verbunden und über welchen Zugangspunkt?
   // Online-Zeiten kommen vollständig aus dem Verlauf, der Zugangspunkt wird in jedem Abschnitt stichprobenartig gelesen.
@@ -481,7 +498,6 @@
   }
   /* ───────────── Mesh-Daten (Aktion fritz.get_mesh_info, neuere Home-Assistant-Versionen) ───────────── */
   const mesh = { v: null, busy: false, next: 0 };
-  const BAND = { '2G': '2,4 GHz', '5G': '5 GHz', '6G': '6 GHz' };
   function parseMesh(topo, hosts) {
     const I = new Map(), nodes = new Map(), dev = {}, H = {};
     for (const n of topo?.nodes || []) { nodes.set(n.uid, n); for (const f of n.node_interfaces || []) I.set(f.uid, { f, n }); }
@@ -516,8 +532,8 @@
     return { ...c, mac, band: w?.band || '', chan: w?.chan || null, port: w?.port || '', guest: !!(h?.guest || w?.guest), vpn: !!h?.vpn, model: h?.model || '', ip: ip || o?.ip || '', ipOld: !ip && !!o?.ip, ap: c.ap === UNKNOWN_AP && !c.online && o?.ap ? o.ap : c.ap };
   };
 
-  const rateNoise = (v) => v < 4 ? ['crit', 'kritisch'] : v < 6 ? ['warn', 'knapp'] : ['good', v >= 9 ? 'gut' : 'normal'];
-  const rateAtt = (v) => v > 40 ? ['crit', 'hoch'] : v > 25 ? ['warn', 'erhöht'] : ['good', 'gut'];
+  const rateNoise = (v) => v < 4 ? ['crit', tt('kritisch')] : v < 6 ? ['warn', tt('knapp')] : ['good', v >= 9 ? tt('gut') : tt('normal')];
+  const rateAtt = (v) => v > 40 ? ['crit', tt('hoch')] : v > 25 ? ['warn', tt('erhöht')] : ['good', tt('gut')];
 
   /* ───────────── Stil ───────────── */
   const CSS = `
@@ -596,21 +612,22 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 
   /* ───────────── Basisklasse ───────────── */
-  const FORM_LABEL = { title: 'Titel', box: 'FRITZ!Box (leer = automatisch)', hide_ip: 'Öffentliche IP-Adresse verbergen', hours: 'Zeitraum beim Öffnen', group_by: 'Gruppieren nach', signal_ok: 'Signal gut ab (dBm)', signal_weak: 'Signal schwach unter (dBm)', short_drop: 'Als Aussetzer zählen: offline kürzer als (Min.)', sections: 'Bereiche', ignore: 'Diese Geräte nicht auswerten', tariff_down: 'Gebuchter Download', tariff_up: 'Gebuchter Upload', vendor_lookup: 'Herstellerliste aus dem Internet laden', dhcp_start: 'DHCP-Bereich ab (letzte Zahl der IP)', dhcp_end: 'DHCP-Bereich bis (letzte Zahl der IP)', reserved: 'Weitere reservierte Adressen (IP: Name)' };
+  const FORM_LABEL = () => ({ title: tt('Titel'), box: tt('FRITZ!Box (leer = automatisch)'), hide_ip: tt('Öffentliche IP-Adresse verbergen'), hours: tt('Zeitraum beim Öffnen'), group_by: tt('Gruppieren nach'), signal_ok: tt('Signal gut ab (dBm)'), signal_weak: tt('Signal schwach unter (dBm)'), short_drop: tt('Als Aussetzer zählen: offline kürzer als (Min.)'), sections: tt('Bereiche'), ignore: tt('Diese Geräte nicht auswerten'), tariff_down: tt('Gebuchter Download'), tariff_up: tt('Gebuchter Upload'), vendor_lookup: tt('Herstellerliste aus dem Internet laden'), dhcp_start: tt('DHCP-Bereich ab (letzte Zahl der IP)'), dhcp_end: tt('DHCP-Bereich bis (letzte Zahl der IP)'), reserved: tt('Weitere reservierte Adressen (IP: Name)') });
   const num_ = (min, max, u) => ({ number: { min, max, mode: 'box', unit_of_measurement: u } });
   const opts = (o, multiple = false) => ({ select: { multiple, mode: 'dropdown', options: Object.entries(o).map(([value, label]) => ({ value, label })) } });
   const THRESH = [{ name: 'signal_ok', selector: num_(-90, -40, 'dBm') }, { name: 'signal_weak', selector: num_(-95, -50, 'dBm') }];
-  const JUDGE = [...THRESH, { name: 'short_drop', selector: num_(5, 240, 'Min.') }, { name: 'ignore', selector: { entity: { multiple: true, filter: { integration: 'fritz', domain: 'device_tracker' } } } }];
+  const JUDGE = () => [...THRESH, { name: 'short_drop', selector: num_(5, 240, tt('Min.')) }, { name: 'ignore', selector: { entity: { multiple: true, filter: { integration: 'fritz', domain: 'device_tracker' } } } }];
   const tile = (l, v, sub = '', c = '') => v == null || v === '' ? '' : `<div class="tile ${c}"><span class="cap">${l}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const sec = (t, body, right = '') => body ? `<div class="sec"><h3>${t}${right ? `<span class="cap">${right}</span>` : ''}</h3>${body}</div>` : '';
-  const kindT = (c) => c.kind === 'wlan' ? 'WLAN' : c.kind === 'lan' ? 'LAN' : '';
+  const kindT = (c) => c.kind === 'wlan' ? tt('WLAN') : c.kind === 'lan' ? 'LAN' : '';
 
   class Card extends HTMLElement {
-    static form = [];
+    static get form() { return []; }
     static getConfigForm() {
+      const h = document.querySelector('home-assistant')?.hass; if (h) hassLang(h);
       return {
         schema: [{ name: 'title', selector: { text: {} } }, { name: 'box', selector: { device: { filter: { integration: 'fritz' }, entity: { domain: 'button', device_class: 'restart' } } } }, ...this.form, ...(this.prototype.vendors ? [{ name: 'vendor_lookup', default: true, selector: { boolean: {} } }] : [])],
-        computeLabel: (s) => FORM_LABEL[s.name],
+        computeLabel: (s) => FORM_LABEL()[s.name],
       };
     }
     static getStubConfig() { return {}; }
@@ -638,6 +655,7 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     set hass(h) {
       this._hass = h; if (!this.cfg) return;
       this.classList.toggle('dark', !!h.themes?.darkMode);
+      if (hassLang(h)) this.sig = null;
       this.m = discover(h);
       this.box = (this.cfg.box && this.m.nodes.find((n) => n.id === this.cfg.box)) || this.m.nodes[0];
       // Nur neu zeichnen, wenn sich eine FRITZ!-Entität geändert hat
@@ -666,16 +684,16 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     }
     head(title, right = '', sub = '') { return `<div class="hd"><div><h2>${esc(this.cfg.title || title)}</h2>${sub ? `<div class="cap">${sub}</div>` : ''}</div><span class="sp"></span>${right}</div>`; }
     note(t) { return `<div class="note">${t}</div>`; }
-    wait(t = 'Verlauf wird geladen …') { return this.err ? this.note(`Verlauf konnte nicht geladen werden: ${esc(this.err)}`) : `<div class="empty">${t}</div>`; }
-    failNote() { return this.fail ? this.note(`Das hat nicht geklappt: ${esc(this.fail)}`) : ''; }
+    wait(t = tt('Verlauf wird geladen …')) { return this.err ? this.note(`${tt('Verlauf konnte nicht geladen werden: {0}', esc(this.err))}`) : `<div class="empty">${t}</div>`; }
+    failNote() { return this.fail ? this.note(`${tt('Das hat nicht geklappt: {0}', esc(this.fail))}`) : ''; }
     seg(act, cur, o) { return `<div class="seg" role="group">${Object.entries(o).map(([v, l]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === v}">${l}</button>`).join('')}</div>`; }
     chips(act, cur, list) { return `<div class="chips" role="group">${list.map(([v, l, n]) => `<button class="chip" data-k="${act}-${esc(v)}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${cur === v}">${esc(l)}${n != null ? `<span>${n}</span>` : ''}</button>`).join('')}</div>`; }
     armBtn(id, ic, label, ask) { return id ? `<button class="btn ${this.ui.arm === id ? 'arm' : ''}" data-k="${id}" data-act="press" data-v="${id}">${icon(ic)}${this.ui.arm === id ? ask : label}</button>` : ''; }
     draw() {
       if (!this._hass || !this.cfg) return;
       let html;
-      if (!this.box) html = `${this.head('FRITZ!Box')}<div class="empty">Keine Entitäten der Integration „FRITZ!Box Tools“ gefunden.<br>Prüfe unter Einstellungen → Geräte &amp; Dienste, ob sie eingerichtet ist.</div>`;
-      else { try { html = this.html(); } catch (e) { console.error('fritzbox-cards', e); html = `<div class="empty">Fehler beim Zeichnen: ${esc(e.message)}</div>`; } }
+      if (!this.box) html = `${this.head('FRITZ!Box')}<div class="empty">${tt('Keine Entitäten der Integration „FRITZ!Box Tools“ gefunden.<br>Prüfe unter Einstellungen → Geräte &amp; Dienste, ob sie eingerichtet ist.')}</div>`;
+      else { try { html = this.html(); } catch (e) { console.error('fritzbox-cards', e); html = `<div class="empty">${tt('Fehler beim Zeichnen: {0}', esc(e.message))}</div>`; } }
       this.put(this.root, html); this.after?.();
       const c = this.ui.sheet && this.box && clientList(this.hass, this.m).find((x) => x.key === this.ui.sheet);
 const x = c ? this.sheet(c) : this.box && this.modal?.();
@@ -697,10 +715,10 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       else if (a === 'flip') this.ui[v] = !this.ui[v];
       else if (a === 'range') { this.ui.range = Number(v); this.data = null; this.draw(); this.maybeLoad(true); return; }
       else if (a === 'rename') { const n = this.shadowRoot.querySelector('input[name=nm]')?.value.trim(); this.ws({ type: 'config/device_registry/update', device_id: v, name_by_user: n || null }, 'name'); return; }
-      else if (a === 'known') { this.mark(v, KNOWN, 'mdi:check-decagram', 'green', 'known'); return; }
-      else if (a === 'fixed') { this.mark(v, FIXED, 'mdi:pin', 'teal', 'fixed'); return; }
+      else if (a === 'known') { this.mark(v, 'Bekannt', 'mdi:check-decagram', 'green', 'known'); return; }
+      else if (a === 'fixed') { this.mark(v, 'Feste IP', 'mdi:pin', 'teal', 'fixed'); return; }
       else if (a === 'wolon') {
-        this.ws({ type: 'config/entity_registry/list' }).then((L) => { if (!L) return null; const e = L.find((x) => x.platform === 'fritz' && x.device_id === v && /_wake_on_lan$/.test(x.unique_id || '')); if (!e) { this.fail = 'Für dieses Gerät bietet die Integration kein Aufwecken an.'; this.draw(); return null; } return this.ws({ type: 'config/entity_registry/update', entity_id: e.entity_id, disabled_by: null }, 'wol'); }); return;
+        this.ws({ type: 'config/entity_registry/list' }).then((L) => { if (!L) return null; const e = L.find((x) => x.platform === 'fritz' && x.device_id === v && /_wake_on_lan$/.test(x.unique_id || '')); if (!e) { this.fail = tt('Für dieses Gerät bietet die Integration kein Aufwecken an.'); this.draw(); return null; } return this.ws({ type: 'config/entity_registry/update', entity_id: e.entity_id, disabled_by: null }, 'wol'); }); return;
       }
       else if (a === 'days') { this.ui.days = Number(v); this.loadVisits(); }
       else if (a === 'sheet') { this.ui.sheet = v; this.ui.done = null; this.fail = null; this.ui.days = 7; if (this.cfg.vendor_lookup !== false) loadVendors(clientList(this.hass, this.m).map((c) => c.mac)); this.loadVisits(); this.dlg.scrollTop = 0; if (!this.data?.D) this.insight().then((D) => { this.sheetD = D; this.draw(); }).catch(() => {}); }
@@ -712,8 +730,8 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     async mark(key, name, ic, color, done) {
       const d = this.hass.devices?.[key]; if (!d) return;
       const all = await this.ws({ type: 'config/label_registry/list' }); if (!all) return;
-      let l = all.find((x) => x.name === name); if (!l) l = await this.ws({ type: 'config/label_registry/create', name, icon: ic, color }); if (!l) return;
-      if (name === KNOWN) knownLabel = l.label_id; else fixedLabel = l.label_id;
+      let l = all.find((x) => variants(name).includes(x.name)); if (!l) l = await this.ws({ type: 'config/label_registry/create', name: tt(name), icon: ic, color }); if (!l) return;
+      if (name === 'Bekannt') knownLabel = l.label_id; else fixedLabel = l.label_id;
       const cur = d.labels || [];
       await this.ws({ type: 'config/device_registry/update', device_id: key, labels: cur.includes(l.label_id) ? cur.filter((x) => x !== l.label_id) : [...cur, l.label_id] }, done);
     }
@@ -722,66 +740,601 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       visits(this.hass, c, n).then((d) => ({ d }), (e) => ({ err: e?.message || String(e) })).then((x) => { if (this.ui.sheet === k && (this.ui.days || 7) === n) { this.vis = x; this.draw(); } });
     }
     visitList(c) {
-      const x = this.vis, n = this.ui.days || 7, sg = this.seg('days', n, { 1: '24 Std.', 7: '7 Tage', 30: '30 Tage' });
-      const day = (t) => { const a = new Date(t), d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d === 0 ? 'Heute' : d === 1 ? 'Gestern' : a.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
-      const span = (v) => `${v.a <= Date.now() - n * DAY + MIN ? 'Schon vor' : ''} ${day(v.a)} ${fTime(v.a)} ${v.open ? 'bis jetzt' : `bis ${day(v.b) === day(v.a) ? '' : day(v.b) + ' '}${fTime(v.b)}`}`.trim();
+      const x = this.vis, n = this.ui.days || 7, sg = this.seg('days', n, { 1: tt('24 Std.'), 7: tt('7 Tage'), 30: tt('30 Tage') });
+      const day = (t) => { const a = new Date(t), d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d === 0 ? tt('Heute') : d === 1 ? tt('Gestern') : a.toLocaleDateString(LOC, { weekday: 'short', day: '2-digit', month: '2-digit' }); };
+      const span = (v) => `${v.a <= Date.now() - n * DAY + MIN ? tt('Schon vor') : ''} ${day(v.a)} ${fTime(v.a)} ${v.open ? tt('bis jetzt') : `${tt('bis {0}', day(v.b) === day(v.a) ? '' : day(v.b) + ' ')}${fTime(v.b)}`}`.trim();
       let b;
-      if (!x) b = '<div class="empty">Verlauf wird gelesen …</div>';
-      else if (x.err) b = this.note(`Verlauf konnte nicht geladen werden: ${esc(x.err)}`);
+      if (!x) b = `<div class="empty">${tt('Verlauf wird gelesen …')}</div>`;
+      else if (x.err) b = this.note(`${tt('Verlauf konnte nicht geladen werden: {0}', esc(x.err))}`);
       else {
         const d = x.d;
-        b = `${d.V.length ? `<div class="tiles" style="margin-bottom:12px">${tile('Online insgesamt', fDur(d.total), plural(d.V.length + d.more, 'Verbindung', 'Verbindungen'))}${d.ap.length ? tile('Meist verbunden über', esc(d.ap[0][0]), d.ap.length > 1 ? `auch ${esc(d.ap.slice(1).map((q) => q[0]).join(', '))}` : '') : ''}</div>${d.V.slice(0, this.ui.allv ? 15 : 5).map((v) => `<div class="visit"><div class="h"><b>${esc(span(v))}</b><span class="cap">${fDur(v.b - v.a)}</span></div>${v.seg.slice().reverse().slice(0, this.ui.allv ? 40 : 6).map((s) => `<div class="s"><i></i><span>${esc(s.ap)}${s.ssid ? ` <span class="cap" style="margin:0">${esc(s.ssid)}</span>` : ''}</span>${v.seg.length > 1 ? `<span class="cap">ab ${new Date(v.a).toDateString() !== new Date(v.b).toDateString() ? `${day(s.a)} ` : ''}${fTime(s.a)}</span>` : ''}</div>`).join('') + (!this.ui.allv && v.seg.length > 6 ? `<div class="cap" style="margin-top:8px">und ${v.seg.length - 6} frühere Wechsel</div>` : '') || '<div class="cap" style="margin-top:6px">Zugangspunkt nicht aufgezeichnet</div>'}</div>`).join('')}` : `<div class="cap">${d.empty ? 'Für dieses Gerät ist nichts aufgezeichnet.' : 'In diesem Zeitraum war das Gerät nie online.'}</div>`}
-          ${d.V.length > 5 || d.V.some((v) => v.seg.length > 6) ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="allv">${this.ui.allv ? 'Weniger anzeigen' : 'Mehr anzeigen'}</button></div>` : ''}${this.ui.allv && d.more ? `<div class="cap" style="margin-top:12px">Ältere Verbindungen: ${d.more}. Alle zeigt „Verlauf öffnen“.</div>` : ''}
-          ${d.V.some((v) => v.seg.length > 1) ? '<div class="cap" style="margin-top:12px">Der Zugangspunkt wird stichprobenartig gelesen. Wechselzeiten sind ungefähr, sehr kurze Wechsel können fehlen.</div>' : ''}
-          ${d.from ? `<div class="cap" style="margin-top:12px">Die Aufzeichnung beginnt am ${fDate(d.from)}. Home Assistant hebt den Verlauf normalerweise 10 Tage auf.</div>` : ''}`;
+        b = `${d.V.length ? `<div class="tiles" style="margin-bottom:12px">${tile(tt('Online insgesamt'), fDur(d.total), plural(d.V.length + d.more, tt('Verbindung'), tt('Verbindungen')))}${d.ap.length ? tile(tt('Meist verbunden über'), esc(d.ap[0][0]), d.ap.length > 1 ? `${tt('auch {0}', esc(d.ap.slice(1).map((q) => q[0]).join(', ')))}` : '') : ''}</div>${d.V.slice(0, this.ui.allv ? 15 : 5).map((v) => `<div class="visit"><div class="h"><b>${esc(span(v))}</b><span class="cap">${fDur(v.b - v.a)}</span></div>${v.seg.slice().reverse().slice(0, this.ui.allv ? 40 : 6).map((s) => `<div class="s"><i></i><span>${esc(s.ap)}${s.ssid ? ` <span class="cap" style="margin:0">${esc(s.ssid)}</span>` : ''}</span>${v.seg.length > 1 ? `<span class="cap">${tt('ab {0}', new Date(v.a).toDateString() !== new Date(v.b).toDateString() ? `${day(s.a)} ` : '')}${fTime(s.a)}</span>` : ''}</div>`).join('') + (!this.ui.allv && v.seg.length > 6 ? `<div class="cap" style="margin-top:8px">${tt('und {0} frühere Wechsel', v.seg.length - 6)}</div>` : '') || `<div class="cap" style="margin-top:6px">${tt('Zugangspunkt nicht aufgezeichnet')}</div>`}</div>`).join('')}` : `<div class="cap">${d.empty ? tt('Für dieses Gerät ist nichts aufgezeichnet.') : tt('In diesem Zeitraum war das Gerät nie online.')}</div>`}
+          ${d.V.length > 5 || d.V.some((v) => v.seg.length > 6) ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="allv">${this.ui.allv ? tt('Weniger anzeigen') : tt('Mehr anzeigen')}</button></div>` : ''}${this.ui.allv && d.more ? `<div class="cap" style="margin-top:12px">${tt('Ältere Verbindungen: {0}. Alle zeigt „Verlauf öffnen“.', d.more)}</div>` : ''}
+          ${d.V.some((v) => v.seg.length > 1) ? `<div class="cap" style="margin-top:12px">${tt('Der Zugangspunkt wird stichprobenartig gelesen. Wechselzeiten sind ungefähr, sehr kurze Wechsel können fehlen.')}</div>` : ''}
+          ${d.from ? `<div class="cap" style="margin-top:12px">${tt('Die Aufzeichnung beginnt am {0}. Home Assistant hebt den Verlauf normalerweise 10 Tage auf.', fDate(d.from))}</div>` : ''}`;
       }
-      return `<div class="sec"><h3>Wann und wo verbunden</h3><div style="margin:-2px 0 14px">${sg}</div>${b}</div>`;
+      return `<div class="sec"><h3>${tt('Wann und wo verbunden')}</h3><div style="margin:-2px 0 14px">${sg}</div>${b}</div>`;
     }
     ident(c) {
       const i = this.who(c), can = this.admin && this.hass.devices?.[c.key];
-      return `${sec('Was ist das?', `<div class="tiles">${tile('Hersteller', esc(i.maker || (i.random ? 'Nicht erkennbar' : oui.busy ? 'Wird geladen …' : 'Unbekannt')))}${i.hint ? tile(i.sure ? 'Modell' : 'Vermutlich', esc(i.hint)) : ''}${i.born ? tile('In Home Assistant seit', fDate(i.born)) : ''}</div>${i.random ? this.note('Das Gerät nutzt eine <b>zufällige MAC-Adresse</b>. Das machen vor allem Smartphones, Tablets und Notebooks. Ein Hersteller lässt sich daraus nicht ableiten, und nach einem Wechsel erscheint es als neues Gerät.') : ''}
-        ${can ? `<div class="edit" style="margin-top:14px"><input name="nm" data-k="nm-${esc(c.key)}" value="${esc(c.name)}" aria-label="Name in Home Assistant" autocomplete="off"><button class="btn" data-act="rename" data-v="${esc(c.key)}">${this.ui.done === 'name' ? 'Gespeichert' : 'Umbenennen'}</button><button class="btn" data-act="known" data-v="${esc(c.key)}">${icon(i.marked ? 'ok' : 'user')}${i.marked ? 'Bekannt' : 'Als bekannt markieren'}</button></div>` : ''}`, i.known ? 'bekannt' : i.unclear ? 'noch nicht zugeordnet' : '')}`;
+      return `${sec(tt('Was ist das?'), `<div class="tiles">${tile(tt('Hersteller'), esc(i.maker || (i.random ? tt('Nicht erkennbar') : oui.busy ? tt('Wird geladen …') : tt('Unbekannt'))))}${i.hint ? tile(i.sure ? tt('Modell') : tt('Vermutlich'), esc(i.hint)) : ''}${i.born ? tile(tt('In Home Assistant seit'), fDate(i.born)) : ''}</div>${i.random ? this.note(tt('Das Gerät nutzt eine <b>zufällige MAC-Adresse</b>. Das machen vor allem Smartphones, Tablets und Notebooks. Ein Hersteller lässt sich daraus nicht ableiten, und nach einem Wechsel erscheint es als neues Gerät.')) : ''}
+        ${can ? `<div class="edit" style="margin-top:14px"><input name="nm" data-k="nm-${esc(c.key)}" value="${esc(c.name)}" aria-label="${tt('Name in Home Assistant')}" autocomplete="off"><button class="btn" data-act="rename" data-v="${esc(c.key)}">${this.ui.done === 'name' ? tt('Gespeichert') : tt('Umbenennen')}</button><button class="btn" data-act="known" data-v="${esc(c.key)}">${icon(i.marked ? 'ok' : 'user')}${i.marked ? tt('Bekannt') : tt('Als bekannt markieren')}</button></div>` : ''}`, i.known ? tt('bekannt') : i.unclear ? tt('noch nicht zugeordnet') : '')}`;
     }
     toggle(id, name, sub, ic, row = '') {
       const s = this.hass.states[id]?.state, armed = this.ui.arm === id;
-      return `<button class="tg ${row} ${armed ? 'arm' : ''}" data-k="t-${id}" role="switch" aria-checked="${s === 'on'}" data-act="toggle" data-v="${id}" ${bad(s) ? 'disabled' : ''}>${icon(ic)}<span><b>${esc(name)}</b><span class="cap">${armed ? 'Zum Ausschalten nochmal tippen' : `${s === 'on' ? 'An' : s === 'off' ? 'Aus' : 'Nicht verfügbar'}${sub ? ` · ${esc(sub)}` : ''}`}</span></span></button>`;
+      return `<button class="tg ${row} ${armed ? 'arm' : ''}" data-k="t-${id}" role="switch" aria-checked="${s === 'on'}" data-act="toggle" data-v="${id}" ${bad(s) ? 'disabled' : ''}>${icon(ic)}<span><b>${esc(name)}</b><span class="cap">${armed ? tt('Zum Ausschalten nochmal tippen') : `${s === 'on' ? 'An' : s === 'off' ? tt('Aus') : tt('Nicht verfügbar')}${sub ? ` · ${esc(sub)}` : ''}`}</span></span></button>`;
     }
     dev(c, sub, right, left = '') { return `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}">${left}<span class="m"><b>${esc(c.name)}</b><span class="cap">${esc(sub)}</span></span>${right}</button>`; }
     // Detailfenster für ein Gerät, von mehreren Karten genutzt
     sheet(c) {
       const D = this.data?.D || this.sheetD, h = D?.dev[c.key], a = h && assess(c, h, D.hours / 24, this.cfg), lv = c.online ? sigLevel(c.signal, this.cfg) : null, W = h && D.t1 - D.t0;
       const sp = h ? spark(h.pts, 'k1', 300, 58, -95, -35) : '';
-      return `<div class="hd"><div><h2>${esc(c.name)}</h2><div class="cap">${esc([c.online ? 'Online' : 'Offline', kindT(c), c.ap !== UNKNOWN_AP && c.ap].filter(Boolean).join(' · '))}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="Schließen">${icon('x')}</button></div>
-      <div class="tiles">${lv ? tile('Signal', `${nf(c.signal)} dBm`, lv.t) : ''}${c.down != null || c.up != null ? tile('Linkrate', `↓ ${fRate(c.down)}`, `↑ ${fRate(c.up)}`) : c.maxDown != null ? tile('Linkrate maximal', fRate(c.maxDown)) : ''}${h ? tile('Heute online', fDur(h.today)) : ''}${c.band ? tile('Funkband', c.band, c.chan ? `Kanal ${c.chan}` : '') : c.port ? tile('LAN-Anschluss', `LAN ${esc(c.port)}`) : ''}${c.guest ? tile('Netz', 'Gastnetz') : c.vpn ? tile('Netz', 'VPN') : ''}${!c.online && c.last ? tile('Zuletzt gesehen', `vor ${fDur(since(c.last))}`) : ''}${a ? tile('Bewertung', `${a.score} von 100`, a.why.length ? '' : a.blind ? 'Signal nicht gemessen' : 'keine Auffälligkeiten') : ''}</div>
+      return `<div class="hd"><div><h2>${esc(c.name)}</h2><div class="cap">${esc([c.online ? tt('Online') : tt('Offline'), kindT(c), c.ap !== UNKNOWN_AP && c.ap].filter(Boolean).join(' · '))}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="${tt('Schließen')}">${icon('x')}</button></div>
+      <div class="tiles">${lv ? tile(tt('Signal'), `${nf(c.signal)} dBm`, lv.t) : ''}${c.down != null || c.up != null ? tile(tt('Linkrate'), `↓ ${fRate(c.down)}`, `↑ ${fRate(c.up)}`) : c.maxDown != null ? tile(tt('Linkrate maximal'), fRate(c.maxDown)) : ''}${h ? tile(tt('Heute online'), fDur(h.today)) : ''}${c.band ? tile(tt('Funkband'), c.band, c.chan ? `${tt('Kanal {0}', c.chan)}` : '') : c.port ? tile(tt('LAN-Anschluss'), `LAN ${esc(c.port)}`) : ''}${c.guest ? tile(tt('Netz'), tt('Gastnetz')) : c.vpn ? tile(tt('Netz'), 'VPN') : ''}${!c.online && c.last ? tile(tt('Zuletzt gesehen'), `${tt('vor {0}', fDur(since(c.last)))}`) : ''}${a ? tile(tt('Bewertung'), `${tt('{0} von 100', a.score)}`, a.why.length ? '' : a.blind ? tt('Signal nicht gemessen') : tt('keine Auffälligkeiten')) : ''}</div>
       ${this.ident(c)}${this.visitList(c)}
-      ${h ? sec(D.hours <= 24 ? 'Letzte 24 Stunden' : `Letzte ${D.hours / 24} Tage`, `<div class="tl ${c.kind}">${h.rows.map((r, i) => r.s !== 'home' ? '' : `<i style="left:${((r.t - D.t0) / W * 100).toFixed(2)}%;width:${(((h.rows[i + 1]?.t ?? D.t1) - r.t) / W * 100).toFixed(2)}%"></i>`).join('')}</div><div class="hx"><span>${fDate(D.t0)}</span><span>jetzt</span></div>`, `${nf(h.share)} % der Zeit`) : ''}
-      ${sp ? sec('Signalverlauf', `<div class="k1">${sp}</div>`, `${nf(h.min)} bis ${nf(h.max)} dBm`) : ''}
-      ${h?.drops.length ? sec('Aussetzer', `<div class="feed">${h.drops.slice(-4).reverse().map((d) => `<div class="ev warn"><span>${fDate(d.t)}</span><span class="cap">${fDur(d.dur)}</span></div>`).join('')}</div>`, h.drops.length > 4 ? `${h.drops.length} insgesamt` : '') : ''}
-      ${a?.tips.length ? sec('Was hilft', `<ul>${a.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`) : ''}
-      ${sec('Netzwerk', `<div class="tiles">${tile('IP-Adresse', esc(c.ip), '', 'sm')}${tile('WLAN-Name', esc(c.ssid), '', 'sm')}${tile('MAC-Adresse', esc(c.mac), '', 'sm mac')}${tile('Hostname', esc(c.host), '', 'sm')}</div>${this.admin && c.ip && this.hass.devices?.[c.key] ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="fixed" data-v="${esc(c.key)}">${icon('pin')}${isFixed(this.hass, c.key) ? 'Feste IP, Markierung entfernen' : 'Als feste IP markieren'}</button></div>` : ''}`)}
-      ${c.r.internet_access ? `<div class="sec">${this.toggle(c.r.internet_access, 'Internetzugang', '', 'globe', 'rw')}</div>` : ''}
-      <div class="btns"><button class="btn" data-act="more" data-v="${c.r.signal_strength || c.tracker}">${icon('chart')}Verlauf öffnen</button>${c.r.wake_on_lan ? `<button class="btn" data-act="wol" data-v="${c.r.wake_on_lan}">${icon('power')}${this.ui.sent === c.r.wake_on_lan ? 'Wecksignal gesendet' : 'Aufwecken'}</button>` : this.admin && c.kind !== 'wlan' && c.mac ? `<button class="btn" data-act="wolon" data-v="${esc(c.key)}">${icon('power')}${this.ui.done === 'wol' ? 'Taste erscheint in etwa 30 Sekunden' : 'Aufwecken einrichten'}</button>` : ''}</div>${this.failNote()}`;
+      ${h ? sec(D.hours <= 24 ? tt('Letzte 24 Stunden') : `${tt('Letzte {0} Tage', D.hours / 24)}`, `<div class="tl ${c.kind}">${h.rows.map((r, i) => r.s !== 'home' ? '' : `<i style="left:${((r.t - D.t0) / W * 100).toFixed(2)}%;width:${(((h.rows[i + 1]?.t ?? D.t1) - r.t) / W * 100).toFixed(2)}%"></i>`).join('')}</div><div class="hx"><span>${fDate(D.t0)}</span><span>${tt('jetzt')}</span></div>`, `${tt('{0} % der Zeit', nf(h.share))}`) : ''}
+      ${sp ? sec(tt('Signalverlauf'), `<div class="k1">${sp}</div>`, `${tt('{0} bis {1} dBm', nf(h.min), nf(h.max))}`) : ''}
+      ${h?.drops.length ? sec(tt('Aussetzer#T'), `<div class="feed">${h.drops.slice(-4).reverse().map((d) => `<div class="ev warn"><span>${fDate(d.t)}</span><span class="cap">${fDur(d.dur)}</span></div>`).join('')}</div>`, h.drops.length > 4 ? `${tt('{0} insgesamt', h.drops.length)}` : '') : ''}
+      ${a?.tips.length ? sec(tt('Was hilft'), `<ul>${a.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`) : ''}
+      ${sec(tt('Netzwerk'), `<div class="tiles">${tile(tt('IP-Adresse'), esc(c.ip), '', 'sm')}${tile(tt('WLAN-Name'), esc(c.ssid), '', 'sm')}${tile(tt('MAC-Adresse'), esc(c.mac), '', 'sm mac')}${tile(tt('Hostname'), esc(c.host), '', 'sm')}</div>${this.admin && c.ip && this.hass.devices?.[c.key] ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="fixed" data-v="${esc(c.key)}">${icon('pin')}${isFixed(this.hass, c.key) ? tt('Feste IP, Markierung entfernen') : tt('Als feste IP markieren')}</button></div>` : ''}`)}
+      ${c.r.internet_access ? `<div class="sec">${this.toggle(c.r.internet_access, tt('Internetzugang'), '', 'globe', 'rw')}</div>` : ''}
+      <div class="btns"><button class="btn" data-act="more" data-v="${c.r.signal_strength || c.tracker}">${icon('chart')}${tt('Verlauf öffnen')}</button>${c.r.wake_on_lan ? `<button class="btn" data-act="wol" data-v="${c.r.wake_on_lan}">${icon('power')}${this.ui.sent === c.r.wake_on_lan ? tt('Wecksignal gesendet') : tt('Aufwecken')}</button>` : this.admin && c.kind !== 'wlan' && c.mac ? `<button class="btn" data-act="wolon" data-v="${esc(c.key)}">${icon('power')}${this.ui.done === 'wol' ? tt('Taste erscheint in etwa 30 Sekunden') : tt('Aufwecken einrichten')}</button>` : ''}</div>${this.failNote()}`;
     }
     // Befunde zu Anschluss und Zugangspunkten
     findings(D, line, X) {
       const F = [], add = (l, t, d) => F.push({ l, t, d }), ev = line.ev.filter((e) => !e.auto);
-      if (this.st('is_connected')?.state === 'off') add('crit', 'Das Internet ist getrennt', 'Prüfe Störungsmeldungen deines Anbieters und die Ereignisse in der FRITZ!Box.');
-      if (ev.length > 3) add(ev.length > 14 ? 'crit' : 'warn', `${nf(ev.length)} ungeplante Neuverbindungen in 7 Tagen`, 'Üblich ist höchstens eine pro Tag, und dann immer zur gleichen Zeit. Die Karte „Leitung“ zeigt die Zeitpunkte.');
+      if (this.st('is_connected')?.state === 'off') add('crit', tt('Das Internet ist getrennt'), tt('Prüfe Störungsmeldungen deines Anbieters und die Ereignisse in der FRITZ!Box.'));
+      if (ev.length > 3) add(ev.length > 14 ? 'crit' : 'warn', `${tt('{0} ungeplante Neuverbindungen in 7 Tagen', nf(ev.length))}`, tt('Üblich ist höchstens eine pro Tag, und dann immer zur gleichen Zeit. Die Karte „Leitung“ zeigt die Zeitpunkte.'));
       const nm = [num(this.st('link_noise_margin_received')), num(this.st('link_noise_margin_sent'))].filter((v) => v != null), lo = Math.min(...nm);
-      if (nm.length && lo < 6) add(lo < 4 ? 'crit' : 'warn', `Störabstand der Leitung nur ${nf(lo, 1)} dB`, 'Unter 6 dB steigt das Risiko für Abbrüche. Prüfe TAE-Dose und Kabel, danach sprich den Anbieter an.');
-      if (D.net.length) { const l = D.net[D.net.length - 1]; add('warn', `${plural(D.net.length, 'Ausfall', 'Ausfälle')} mit vielen Geräten zugleich`, `Zuletzt ${fDate(l.t)} mit ${l.n} Geräten. Das passt zu Neustart, Kanalwechsel oder einem Problem am Zugangspunkt. Einzelnen Geräten wird das nicht angerechnet.`); }
-      apStats(X, this.cfg).filter((p) => p.weak >= 2 && p.weak / p.sn >= 0.3).forEach((p) => add('warn', `${p.ap}: ${p.weak} von ${p.sn} WLAN-Geräten mit schwachem Signal`, 'Der Zugangspunkt steht ungünstig, oder die Geräte hängen am falschen. Ändere den Standort oder ergänze einen Repeater.'));
-      Object.entries(mesh.v?.up || {}).forEach(([n, u]) => { if (u.sig != null && u.sig < (this.cfg.signal_weak ?? -75)) add('crit', `${n} ist schwach angebunden (${nf(u.sig)} dBm)`, `Alle Geräte an diesem Repeater werden dadurch langsamer. Stell ihn näher an ${u.to} oder verbinde ihn per LAN-Kabel.`); });
-      const pk = peakHour(X); if (pk.clear) add('warn', `Aussetzer häufen sich zwischen ${pk.best} und ${(pk.best + 2) % 24} Uhr`, `${pk.val} von ${pk.sum} liegen in diesem Zeitfenster. Das spricht für etwas Regelmäßiges wie Zeitschaltung, Backup oder automatische Kanalwahl.`);
+      if (nm.length && lo < 6) add(lo < 4 ? 'crit' : 'warn', `${tt('Störabstand der Leitung nur {0} dB', nf(lo, 1))}`, tt('Unter 6 dB steigt das Risiko für Abbrüche. Prüfe TAE-Dose und Kabel, danach sprich den Anbieter an.'));
+      if (D.net.length) { const l = D.net[D.net.length - 1]; add('warn', `${tt('{0} mit vielen Geräten zugleich', plural(D.net.length, tt('Ausfall'), tt('Ausfälle')))}`, `${tt('Zuletzt {0} mit {1} Geräten. Das passt zu Neustart, Kanalwechsel oder einem Problem am Zugangspunkt. Einzelnen Geräten wird das nicht angerechnet.', fDate(l.t), l.n)}`); }
+      apStats(X, this.cfg).filter((p) => p.weak >= 2 && p.weak / p.sn >= 0.3).forEach((p) => add('warn', `${tt('{0}: {1} von {2} WLAN-Geräten mit schwachem Signal', p.ap, p.weak, p.sn)}`, tt('Der Zugangspunkt steht ungünstig, oder die Geräte hängen am falschen. Ändere den Standort oder ergänze einen Repeater.')));
+      Object.entries(mesh.v?.up || {}).forEach(([n, u]) => { if (u.sig != null && u.sig < (this.cfg.signal_weak ?? -75)) add('crit', `${tt('{0} ist schwach angebunden ({1} dBm)', n, nf(u.sig))}`, `${tt('Alle Geräte an diesem Repeater werden dadurch langsamer. Stell ihn näher an {0} oder verbinde ihn per LAN-Kabel.', u.to)}`); });
+      const pk = peakHour(X); if (pk.clear) add('warn', `${tt('Aussetzer häufen sich zwischen {0} und {1} Uhr', pk.best, (pk.best + 2) % 24)}`, `${tt('{0} von {1} liegen in diesem Zeitfenster. Das spricht für etwas Regelmäßiges wie Zeitschaltung, Backup oder automatische Kanalwahl.', pk.val, pk.sum)}`);
       return F;
     }
     fd(F) { return F.map((f) => `<div class="fd">${icon({ crit: 'bad', warn: 'warn', good: 'ok' }[f.l], 'c-' + f.l)}<div><b>${esc(f.t)}</b><span class="cap">${esc(f.d)}</span></div></div>`).join(''); }
   }
 
+  /* ───────────── Texte: Deutsch (Schlüssel), Englisch, Niederländisch, Französisch, Italienisch, Spanisch, Polnisch ───────────── */
+  // „a^b“ trennt im Polnischen die Mehrzahlformen für 2–4 und ab 5. „#1“ ist die Einzahl, „#T“ die Form als Überschrift
+  const MSG = [
+    ['unter 1 Min.', 'under 1 min', 'minder dan 1 min.', 'moins de 1 min', 'meno di 1 min', 'menos de 1 min', 'poniżej 1 min'],
+    ['{0} Min.', '{0} min', '{0} min.', '{0} min', '{0} min', '{0} min', '{0} min'],
+    ['{0} Std. {1} Min.', '{0} h {1} min', '{0} u {1} min.', '{0} h {1} min', '{0} h {1} min', '{0} h {1} min', '{0} godz. {1} min'],
+    ['{0} {1} {2} Std.', '{0} {1} {2} h', '{0} {1} {2} u', '{0} {1} {2} h', '{0} {1} {2} h', '{0} {1} {2} h', '{0} {1} {2} godz.'],
+    ['Tag', 'day', 'dag', 'jour', 'giorno', 'día', 'dzień'],
+    ['Tage', 'days', 'dagen', 'jours', 'giorni', 'días', 'dni'],
+    ['sehr gut', 'very good', 'zeer goed', 'très bon', 'ottimo', 'muy buena', 'bardzo dobry'],
+    ['gut', 'good', 'goed', 'bon', 'buono', 'buena', 'dobry'],
+    ['mittel', 'fair', 'matig', 'moyen', 'medio', 'media', 'średni'],
+    ['schwach', 'weak', 'zwak', 'faible', 'debole', 'débil', 'słaby'],
+    ['Signal {0}', 'Signal {0}', 'Signaal {0}', 'Signal {0}', 'Segnale {0}', 'Señal {0}', 'Sygnał {0}'],
+    ['Verlauf {0} in Mbit/s', 'History of {0} in Mbit/s', 'Verloop van {0} in Mbit/s', 'Historique {0} en Mbit/s', 'Andamento {0} in Mbit/s', 'Historial de {0} en Mbit/s', 'Przebieg: {0} w Mbit/s'],
+    [' und ', ' and ', ' en ', ' et ', ' e ', ' y ', ' i '],
+    ['Schwaches Signal', 'Weak signal', 'Zwak signaal', 'Signal faible', 'Segnale debole', 'Señal débil', 'Słaby sygnał'],
+    ['Mittleres Signal', 'Fair signal', 'Matig signaal', 'Signal moyen', 'Segnale medio', 'Señal media', 'Średni sygnał'],
+    ['Signal schwankt', 'Signal fluctuates', 'Signaal schommelt', 'Signal instable', 'Segnale instabile', 'Señal inestable', 'Sygnał się waha'],
+    ['Aussetzer', 'dropouts', 'onderbrekingen', 'coupures', 'interruzioni', 'cortes', 'przerwy^przerw'],
+    ['Niedrige Linkrate', 'Low link rate', 'Lage linksnelheid', 'Débit de liaison faible', 'Velocità di collegamento bassa', 'Velocidad de enlace baja', 'Niska prędkość łącza'],
+    ['Bring das Gerät näher an einen Zugangspunkt oder stell einen Repeater auf halber Strecke auf.', 'Move the device closer to an access point, or place a repeater halfway in between.', 'Zet het apparaat dichter bij een toegangspunt of plaats halverwege een repeater.', 'Rapprochez l\'appareil d\'un point d\'accès ou installez un répéteur à mi-chemin.', 'Avvicina il dispositivo a un punto di accesso o metti un ripetitore a metà strada.', 'Acerca el dispositivo a un punto de acceso o coloca un repetidor a medio camino.', 'Przysuń urządzenie do punktu dostępowego albo ustaw repeater w połowie drogi.'],
+    ['Prüfe, ob es am nächstgelegenen Zugangspunkt hängt. WLAN am Gerät aus- und wieder einschalten erzwingt eine neue Wahl.', 'Check whether it uses the nearest access point. Turning Wi-Fi on the device off and on again forces a new choice.', 'Controleer of het met het dichtstbijzijnde toegangspunt verbonden is. Wifi op het apparaat uit- en weer inschakelen dwingt een nieuwe keuze af.', 'Vérifiez qu\'il est relié au point d\'accès le plus proche. Couper puis réactiver le Wi-Fi de l\'appareil force un nouveau choix.', 'Controlla che sia collegato al punto di accesso più vicino. Disattivare e riattivare il Wi-Fi del dispositivo forza una nuova scelta.', 'Comprueba que use el punto de acceso más cercano. Apagar y encender el wifi del dispositivo fuerza una nueva elección.', 'Sprawdź, czy korzysta z najbliższego punktu dostępowego. Wyłączenie i włączenie Wi-Fi w urządzeniu wymusza ponowny wybór.'],
+    ['Das Gerät funkt gerade mit {0}. Auf 2,4 GHz reicht das Signal weiter und kommt besser durch Wände.', 'The device is currently using {0}. On 2.4 GHz the signal reaches further and passes through walls better.', 'Het apparaat gebruikt nu {0}. Op 2,4 GHz reikt het signaal verder en komt het beter door muren.', 'L\'appareil utilise actuellement {0}. En 2,4 GHz, le signal porte plus loin et traverse mieux les murs.', 'Il dispositivo usa ora {0}. A 2,4 GHz il segnale arriva più lontano e attraversa meglio i muri.', 'El dispositivo usa ahora {0}. En 2,4 GHz la señal llega más lejos y atraviesa mejor las paredes.', 'Urządzenie używa teraz {0}. Na 2,4 GHz sygnał sięga dalej i lepiej przechodzi przez ściany.'],
+    ['Tausche Netzwerkkabel und Port.', 'Try a different network cable and port.', 'Probeer een andere netwerkkabel en poort.', 'Essayez un autre câble réseau et un autre port.', 'Prova un altro cavo di rete e un\'altra porta.', 'Prueba con otro cable de red y otro puerto.', 'Wypróbuj inny kabel sieciowy i inny port.'],
+    ['Stell den LAN-Port der FRITZ!Box von „Green Mode“ auf „Power Mode“.', 'Switch the FRITZ!Box LAN port from “Green Mode” to “Power Mode”.', 'Zet de LAN-poort van de FRITZ!Box van "Green Mode" op "Power Mode".', 'Passez le port LAN de la FRITZ!Box de « Green Mode » à « Power Mode ».', 'Imposta la porta LAN del FRITZ!Box da "Green Mode" a "Power Mode".', 'Cambia el puerto LAN de la FRITZ!Box de «Green Mode» a «Power Mode».', 'Przełącz port LAN w FRITZ!Box z „Green Mode” na „Power Mode”.'],
+    ['Prüfe den Energiesparmodus der Netzwerkkarte.', 'Check the power-saving mode of the network adapter.', 'Controleer de energiebesparing van de netwerkkaart.', 'Vérifiez le mode d\'économie d\'énergie de la carte réseau.', 'Controlla il risparmio energetico della scheda di rete.', 'Revisa el modo de ahorro de energía de la tarjeta de red.', 'Sprawdź tryb oszczędzania energii karty sieciowej.'],
+    ['Häufige Ursachen sind Energiesparmodus, ein schwaches Netzteil oder alte Firmware des Geräts.', 'Common causes are power saving, a weak power supply or outdated firmware on the device.', 'Veelvoorkomende oorzaken zijn energiebesparing, een zwakke voeding of verouderde firmware van het apparaat.', 'Causes fréquentes : économie d\'énergie, alimentation trop faible ou micrologiciel obsolète de l\'appareil.', 'Cause frequenti: risparmio energetico, alimentatore debole o firmware obsoleto del dispositivo.', 'Causas frecuentes: ahorro de energía, fuente de alimentación débil o firmware antiguo del dispositivo.', 'Częste przyczyny to oszczędzanie energii, słaby zasilacz lub stare oprogramowanie urządzenia.'],
+    ['Den Abmeldegrund zeigt die FRITZ!Box unter System → Ereignisse → WLAN.', 'The FRITZ!Box shows the reason under System → Event Log → Wireless.', 'De reden staat in de FRITZ!Box onder Systeem → Gebeurtenissen → Wifi.', 'La FRITZ!Box indique la raison sous Système → Événements → Wi-Fi.', 'Il FRITZ!Box mostra il motivo in Sistema → Eventi → Wi-Fi.', 'La FRITZ!Box muestra el motivo en Sistema → Eventos → Wi-Fi.', 'Powód podaje FRITZ!Box w menu System → Zdarzenia → Wi-Fi.'],
+    ['Prüfe in der FRITZ!Box unter WLAN → Funkkanal die Belegung und lass den Kanal automatisch setzen.', 'Check channel usage in the FRITZ!Box under Wireless → Radio Channel and let it pick the channel automatically.', 'Controleer in de FRITZ!Box onder Wifi → Radiokanaal de bezetting en laat het kanaal automatisch kiezen.', 'Vérifiez l\'occupation dans la FRITZ!Box sous Wi-Fi → Canal radio et laissez-la choisir le canal automatiquement.', 'Controlla l\'occupazione nel FRITZ!Box in Wi-Fi → Canale radio e lascia scegliere il canale in automatico.', 'Revisa la ocupación en la FRITZ!Box en Wi-Fi → Canal de radio y deja que elija el canal automáticamente.', 'Sprawdź zajętość w FRITZ!Box w menu Wi-Fi → Kanał radiowy i ustaw automatyczny wybór kanału.'],
+    ['Die LAN-Verbindung läuft mit höchstens 100 Mbit/s. Kann das Gerät mehr, liegt es oft am Kabel oder am Port.', 'The LAN connection runs at 100 Mbit/s at most. If the device supports more, the cable or port is often to blame.', 'De LAN-verbinding haalt hoogstens 100 Mbit/s. Kan het apparaat meer, dan ligt het vaak aan de kabel of de poort.', 'La liaison LAN plafonne à 100 Mbit/s. Si l\'appareil peut faire mieux, le câble ou le port est souvent en cause.', 'La connessione LAN arriva al massimo a 100 Mbit/s. Se il dispositivo può fare di più, spesso dipende dal cavo o dalla porta.', 'La conexión LAN llega como máximo a 100 Mbit/s. Si el dispositivo admite más, suele deberse al cable o al puerto.', 'Połączenie LAN działa z prędkością do 100 Mbit/s. Jeśli urządzenie obsługuje więcej, winny jest często kabel lub port.'],
+    ['Mac', 'Mac', 'Mac', 'Mac', 'Mac', 'Mac', 'Mac'],
+    ['Apple TV', 'Apple TV', 'Apple TV', 'Apple TV', 'Apple TV', 'Apple TV', 'Apple TV'],
+    ['Shelly-Schaltgerät', 'Shelly switch', 'Shelly-schakelaar', 'Interrupteur Shelly', 'Interruttore Shelly', 'Interruptor Shelly', 'Przełącznik Shelly'],
+    ['Smart-Home-Gerät', 'smart home device', 'smarthome-apparaat', 'appareil domotique', 'dispositivo smart home', 'dispositivo domótico', 'urządzenie smart home'],
+    ['Smart-Home-Gerät (Tuya)', 'smart home device (Tuya)', 'smarthome-apparaat (Tuya)', 'appareil domotique (Tuya)', 'dispositivo smart home (Tuya)', 'dispositivo domótico (Tuya)', 'urządzenie smart home (Tuya)'],
+    ['Amazon-Gerät, etwa Echo oder Fire TV', 'Amazon device such as Echo or Fire TV', 'Amazon-apparaat, zoals Echo of Fire TV', 'appareil Amazon, p. ex. Echo ou Fire TV', 'dispositivo Amazon, ad es. Echo o Fire TV', 'dispositivo Amazon, p. ej. Echo o Fire TV', 'urządzenie Amazon, np. Echo lub Fire TV'],
+    ['Google-Lautsprecher oder Chromecast', 'Google speaker or Chromecast', 'Google-speaker of Chromecast', 'enceinte Google ou Chromecast', 'altoparlante Google o Chromecast', 'altavoz Google o Chromecast', 'głośnik Google lub Chromecast'],
+    ['Sonos-Lautsprecher', 'Sonos speaker', 'Sonos-speaker', 'enceinte Sonos', 'altoparlante Sonos', 'altavoz Sonos', 'głośnik Sonos'],
+    ['Spielkonsole', 'game console', 'spelconsole', 'console de jeux', 'console di gioco', 'consola de juegos', 'konsola do gier'],
+    ['Raspberry Pi', 'Raspberry Pi', 'Raspberry Pi', 'Raspberry Pi', 'Raspberry Pi', 'Raspberry Pi', 'Raspberry Pi'],
+    ['Drucker', 'printer', 'printer', 'imprimante', 'stampante', 'impresora', 'drukarka'],
+    ['Fernseher', 'TV', 'tv', 'téléviseur', 'televisore', 'televisor', 'telewizor'],
+    ['Saugroboter', 'robot vacuum', 'robotstofzuiger', 'robot aspirateur', 'robot aspirapolvere', 'robot aspirador', 'robot sprzątający'],
+    ['Kamera', 'camera', 'camera', 'caméra', 'telecamera', 'cámara', 'kamera'],
+    ['Virtuelle Maschine', 'virtual machine', 'virtuele machine', 'machine virtuelle', 'macchina virtuale', 'máquina virtual', 'maszyna wirtualna'],
+    ['Windows-PC', 'Windows PC', 'Windows-pc', 'PC Windows', 'PC Windows', 'PC con Windows', 'komputer z Windows'],
+    ['Android-Gerät', 'Android device', 'Android-apparaat', 'appareil Android', 'dispositivo Android', 'dispositivo Android', 'urządzenie z Androidem'],
+    ['Smart-Home-Gerät (ESP-Chip)', 'smart home device (ESP chip)', 'smarthome-apparaat (ESP-chip)', 'appareil domotique (puce ESP)', 'dispositivo smart home (chip ESP)', 'dispositivo domótico (chip ESP)', 'urządzenie smart home (układ ESP)'],
+    ['Hue-Beleuchtung', 'Hue lighting', 'Hue-verlichting', 'éclairage Hue', 'illuminazione Hue', 'iluminación Hue', 'oświetlenie Hue'],
+    ['Smartphone, Tablet oder Notebook', 'smartphone, tablet or laptop', 'smartphone, tablet of laptop', 'smartphone, tablette ou ordinateur portable', 'smartphone, tablet o portatile', 'móvil, tableta o portátil', 'smartfon, tablet lub laptop'],
+    ['Zufällige MAC-Adresse', 'Random MAC address', 'Willekeurig MAC-adres', 'Adresse MAC aléatoire', 'Indirizzo MAC casuale', 'Dirección MAC aleatoria', 'Losowy adres MAC'],
+    ['Hersteller unbekannt', 'Unknown manufacturer', 'Fabrikant onbekend', 'Fabricant inconnu', 'Produttore sconosciuto', 'Fabricante desconocido', 'Nieznany producent'],
+    ['vermutlich {0}', 'probably {0}', 'vermoedelijk {0}', 'probablement {0}', 'probabilmente {0}', 'probablemente {0}', 'prawdopodobnie {0}'],
+    ['kritisch', 'critical', 'kritiek', 'critique', 'critico', 'crítico', 'krytyczny'],
+    ['knapp', 'marginal', 'krap', 'juste', 'al limite', 'justo', 'na granicy'],
+    ['normal', 'normal', 'normaal', 'normal', 'normale', 'normal', 'w normie'],
+    ['hoch', 'high', 'hoog', 'élevé', 'alta', 'alta', 'wysokie'],
+    ['erhöht', 'elevated', 'verhoogd', 'accru', 'elevata', 'elevada', 'podwyższone'],
+    ['Titel', 'Title', 'Titel', 'Titre', 'Titolo', 'Título', 'Tytuł'],
+    ['Öffentliche IP-Adresse verbergen', 'Hide public IP address', 'Openbaar IP-adres verbergen', 'Masquer l\'adresse IP publique', 'Nascondi l\'indirizzo IP pubblico', 'Ocultar la IP pública', 'Ukryj publiczny adres IP'],
+    ['Zeitraum beim Öffnen', 'Time range when opened', 'Periode bij openen', 'Période à l\'ouverture', 'Periodo all\'apertura', 'Periodo al abrir', 'Zakres czasu po otwarciu'],
+    ['Gruppieren nach', 'Group by', 'Groeperen op', 'Regrouper par', 'Raggruppa per', 'Agrupar por', 'Grupuj według'],
+    ['Signal gut ab (dBm)', 'Signal good from (dBm)', 'Signaal goed vanaf (dBm)', 'Signal bon à partir de (dBm)', 'Segnale buono da (dBm)', 'Señal buena desde (dBm)', 'Sygnał dobry od (dBm)'],
+    ['Signal schwach unter (dBm)', 'Signal weak below (dBm)', 'Signaal zwak onder (dBm)', 'Signal faible en dessous de (dBm)', 'Segnale debole sotto (dBm)', 'Señal débil por debajo de (dBm)', 'Sygnał słaby poniżej (dBm)'],
+    ['Als Aussetzer zählen: offline kürzer als (Min.)', 'Count as dropout: offline for less than (min)', 'Telt als onderbreking: korter offline dan (min.)', 'Compter comme coupure : hors ligne moins de (min)', 'Conta come interruzione: offline per meno di (min)', 'Contar como corte: desconectado menos de (min)', 'Licz jako przerwę: offline krócej niż (min)'],
+    ['Bereiche', 'Sections', 'Onderdelen', 'Sections', 'Sezioni', 'Secciones', 'Sekcje'],
+    ['Diese Geräte nicht auswerten', 'Leave out these devices', 'Deze apparaten niet meetellen', 'Ne pas évaluer ces appareils', 'Non valutare questi dispositivi', 'No evaluar estos dispositivos', 'Pomiń te urządzenia'],
+    ['Gebuchter Download', 'Subscribed download speed', 'Afgesproken downloadsnelheid', 'Débit descendant souscrit', 'Download da contratto', 'Bajada contratada', 'Pobieranie według umowy'],
+    ['Gebuchter Upload', 'Subscribed upload speed', 'Afgesproken uploadsnelheid', 'Débit montant souscrit', 'Upload da contratto', 'Subida contratada', 'Wysyłanie według umowy'],
+    ['Herstellerliste aus dem Internet laden', 'Load manufacturer list from the internet', 'Fabrikantenlijst van internet laden', 'Charger la liste des fabricants depuis Internet', 'Carica l\'elenco dei produttori da Internet', 'Cargar la lista de fabricantes desde Internet', 'Pobierz listę producentów z internetu'],
+    ['DHCP-Bereich ab (letzte Zahl der IP)', 'DHCP range from (last number of the IP)', 'DHCP-bereik vanaf (laatste getal van het IP)', 'Plage DHCP de (dernier nombre de l\'IP)', 'Intervallo DHCP da (ultimo numero dell\'IP)', 'Rango DHCP desde (último número de la IP)', 'Zakres DHCP od (ostatnia liczba IP)'],
+    ['DHCP-Bereich bis (letzte Zahl der IP)', 'DHCP range to (last number of the IP)', 'DHCP-bereik tot (laatste getal van het IP)', 'Plage DHCP à (dernier nombre de l\'IP)', 'Intervallo DHCP a (ultimo numero dell\'IP)', 'Rango DHCP hasta (último número de la IP)', 'Zakres DHCP do (ostatnia liczba IP)'],
+    ['Weitere reservierte Adressen (IP: Name)', 'More reserved addresses (IP: name)', 'Meer gereserveerde adressen (IP: naam)', 'Autres adresses réservées (IP : nom)', 'Altri indirizzi riservati (IP: nome)', 'Más direcciones reservadas (IP: nombre)', 'Inne zarezerwowane adresy (IP: nazwa)'],
+    ['Min.', 'min', 'min.', 'min', 'min', 'min', 'min'],
+    ['Verlauf wird geladen …', 'Loading history …', 'Geschiedenis laden …', 'Chargement de l\'historique …', 'Caricamento della cronologia …', 'Cargando el historial …', 'Wczytywanie historii …'],
+    ['Verlauf konnte nicht geladen werden: {0}', 'Could not load history: {0}', 'Geschiedenis kon niet worden geladen: {0}', 'Impossible de charger l\'historique : {0}', 'Impossibile caricare la cronologia: {0}', 'No se pudo cargar el historial: {0}', 'Nie udało się wczytać historii: {0}'],
+    ['Das hat nicht geklappt: {0}', 'That did not work: {0}', 'Dat is niet gelukt: {0}', 'Cela n\'a pas fonctionné : {0}', 'Non ha funzionato: {0}', 'No ha funcionado: {0}', 'To się nie udało: {0}'],
+    ['Keine Entitäten der Integration „FRITZ!Box Tools“ gefunden.<br>Prüfe unter Einstellungen → Geräte &amp; Dienste, ob sie eingerichtet ist.', 'No entities of the “FRITZ!Box Tools” integration found.<br>Check under Settings → Devices &amp; services whether it is set up.', 'Geen entiteiten van de integratie "FRITZ!Box Tools" gevonden.<br>Controleer onder Instellingen → Apparaten &amp; diensten of deze is ingesteld.', 'Aucune entité de l\'intégration « FRITZ!Box Tools » trouvée.<br>Vérifiez sous Paramètres → Appareils et services qu\'elle est configurée.', 'Nessuna entità dell\'integrazione "FRITZ!Box Tools" trovata.<br>Controlla in Impostazioni → Dispositivi e servizi che sia configurata.', 'No se han encontrado entidades de la integración «FRITZ!Box Tools».<br>Comprueba en Ajustes → Dispositivos y servicios que esté configurada.', 'Nie znaleziono encji integracji „FRITZ!Box Tools”.<br>Sprawdź w Ustawienia → Urządzenia i usługi, czy jest skonfigurowana.'],
+    ['Fehler beim Zeichnen: {0}', 'Error while drawing: {0}', 'Fout bij het tekenen: {0}', 'Erreur d\'affichage : {0}', 'Errore di visualizzazione: {0}', 'Error al dibujar: {0}', 'Błąd wyświetlania: {0}'],
+    ['Für dieses Gerät bietet die Integration kein Aufwecken an.', 'The integration does not offer wake-up for this device.', 'De integratie biedt voor dit apparaat geen wekfunctie.', 'L\'intégration ne propose pas de réveil pour cet appareil.', 'L\'integrazione non offre la riattivazione per questo dispositivo.', 'La integración no permite despertar este dispositivo.', 'Integracja nie oferuje wybudzania tego urządzenia.'],
+    ['24 Std.', '24 h', '24 u', '24 h', '24 h', '24 h', '24 godz.'],
+    ['7 Tage', '7 days', '7 dagen', '7 jours', '7 giorni', '7 días', '7 dni'],
+    ['30 Tage', '30 days', '30 dagen', '30 jours', '30 giorni', '30 días', '30 dni'],
+    ['Heute', 'Today', 'Vandaag', 'Aujourd\'hui', 'Oggi', 'Hoy', 'Dziś'],
+    ['Gestern', 'Yesterday', 'Gisteren', 'Hier', 'Ieri', 'Ayer', 'Wczoraj'],
+    ['Schon vor', 'Before', 'Al vóór', 'Avant', 'Già prima di', 'Desde antes de', 'Już przed'],
+    ['bis jetzt', 'until now', 'tot nu', 'jusqu\'à maintenant', 'fino a ora', 'hasta ahora', 'do teraz'],
+    ['bis {0}', 'to {0}', 'tot {0}', 'à {0}', 'a {0}', 'a {0}', 'do {0}'],
+    ['Verlauf wird gelesen …', 'Reading history …', 'Geschiedenis lezen …', 'Lecture de l\'historique …', 'Lettura della cronologia …', 'Leyendo el historial …', 'Odczytywanie historii …'],
+    ['Online insgesamt', 'Total time online', 'Totaal online', 'Temps total en ligne', 'Tempo totale online', 'Tiempo total conectado', 'Łącznie online'],
+    ['Verbindung', 'connection', 'verbinding', 'connexion', 'connessione', 'conexión', 'połączenie'],
+    ['Verbindungen', 'connections', 'verbindingen', 'connexions', 'connessioni', 'conexiones', 'połączenia^połączeń'],
+    ['Meist verbunden über', 'Mostly connected via', 'Meestal verbonden via', 'Le plus souvent via', 'Collegato soprattutto tramite', 'Conectado sobre todo por', 'Najczęściej połączone przez'],
+    ['auch {0}', 'also {0}', 'ook {0}', 'aussi {0}', 'anche {0}', 'también {0}', 'także {0}'],
+    ['ab {0}', 'from {0}', 'vanaf {0}', 'dès {0}', 'dalle {0}', 'desde {0}', 'od {0}'],
+    ['und {0} frühere Wechsel', 'and {0} earlier changes', 'en {0} eerdere wissels', 'et {0} changements antérieurs', 'e {0} cambi precedenti', 'y {0} cambios anteriores', 'i wcześniejsze zmiany: {0}'],
+    ['Zugangspunkt nicht aufgezeichnet', 'Access point not recorded', 'Toegangspunt niet vastgelegd', 'Point d\'accès non enregistré', 'Punto di accesso non registrato', 'Punto de acceso no registrado', 'Punkt dostępowy nie został zapisany'],
+    ['Für dieses Gerät ist nichts aufgezeichnet.', 'Nothing has been recorded for this device.', 'Voor dit apparaat is niets vastgelegd.', 'Rien n\'est enregistré pour cet appareil.', 'Per questo dispositivo non è registrato nulla.', 'No hay nada registrado para este dispositivo.', 'Dla tego urządzenia nic nie zapisano.'],
+    ['In diesem Zeitraum war das Gerät nie online.', 'The device was never online in this period.', 'In deze periode was het apparaat nooit online.', 'L\'appareil n\'a jamais été en ligne sur cette période.', 'In questo periodo il dispositivo non è mai stato online.', 'El dispositivo no ha estado conectado en este periodo.', 'W tym okresie urządzenie nie było online.'],
+    ['Weniger anzeigen', 'Show less', 'Minder tonen', 'Afficher moins', 'Mostra meno', 'Mostrar menos', 'Pokaż mniej'],
+    ['Mehr anzeigen', 'Show more', 'Meer tonen', 'Afficher plus', 'Mostra altro', 'Mostrar más', 'Pokaż więcej'],
+    ['Ältere Verbindungen: {0}. Alle zeigt „Verlauf öffnen“.', 'Older connections: {0}. “Open history” shows them all.', 'Oudere verbindingen: {0}. "Geschiedenis openen" toont ze allemaal.', 'Connexions plus anciennes : {0}. « Ouvrir l\'historique » les affiche toutes.', 'Connessioni precedenti: {0}. "Apri cronologia" le mostra tutte.', 'Conexiones anteriores: {0}. «Abrir historial» las muestra todas.', 'Starsze połączenia: {0}. Wszystkie pokazuje „Otwórz historię”.'],
+    ['Der Zugangspunkt wird stichprobenartig gelesen. Wechselzeiten sind ungefähr, sehr kurze Wechsel können fehlen.', 'The access point is sampled. Change times are approximate, and very short changes may be missing.', 'Het toegangspunt wordt steekproefsgewijs gelezen. Wisseltijden zijn bij benadering, heel korte wissels kunnen ontbreken.', 'Le point d\'accès est relevé par échantillonnage. Les heures de changement sont approximatives et les très brefs passages peuvent manquer.', 'Il punto di accesso è rilevato a campione. Gli orari dei cambi sono approssimativi e quelli molto brevi possono mancare.', 'El punto de acceso se lee por muestreo. Las horas de cambio son aproximadas y pueden faltar cambios muy breves.', 'Punkt dostępowy odczytywany jest wyrywkowo. Czasy zmian są przybliżone, a bardzo krótkich może brakować.'],
+    ['Die Aufzeichnung beginnt am {0}. Home Assistant hebt den Verlauf normalerweise 10 Tage auf.', 'Recording starts on {0}. Home Assistant normally keeps history for 10 days.', 'De registratie begint op {0}. Home Assistant bewaart de geschiedenis normaal 10 dagen.', 'L\'enregistrement commence le {0}. Home Assistant conserve normalement l\'historique 10 jours.', 'La registrazione inizia il {0}. Home Assistant conserva di norma la cronologia per 10 giorni.', 'El registro empieza el {0}. Home Assistant suele guardar el historial 10 días.', 'Zapis zaczyna się {0}. Home Assistant przechowuje historię zwykle przez 10 dni.'],
+    ['Wann und wo verbunden', 'When and where connected', 'Wanneer en waar verbonden', 'Quand et où connecté', 'Quando e dove collegato', 'Cuándo y dónde conectado', 'Kiedy i gdzie połączone'],
+    ['Was ist das?', 'What is this?', 'Wat is dit?', 'Qu\'est-ce que c\'est ?', 'Che cos\'è?', '¿Qué es?', 'Co to jest?'],
+    ['Hersteller', 'Manufacturer', 'Fabrikant', 'Fabricant', 'Produttore', 'Fabricante', 'Producent'],
+    ['Nicht erkennbar', 'Cannot be determined', 'Niet te bepalen', 'Non identifiable', 'Non riconoscibile', 'No identificable', 'Nie do ustalenia'],
+    ['Wird geladen …', 'Loading …', 'Laden …', 'Chargement …', 'Caricamento …', 'Cargando …', 'Wczytywanie …'],
+    ['Unbekannt', 'Unknown', 'Onbekend', 'Inconnu', 'Sconosciuto', 'Desconocido', 'Nieznany'],
+    ['Modell', 'Model', 'Model', 'Modèle', 'Modello', 'Modelo', 'Model'],
+    ['Vermutlich', 'Probably', 'Vermoedelijk', 'Probablement', 'Probabilmente', 'Probablemente', 'Prawdopodobnie'],
+    ['In Home Assistant seit', 'In Home Assistant since', 'In Home Assistant sinds', 'Dans Home Assistant depuis', 'In Home Assistant dal', 'En Home Assistant desde', 'W Home Assistant od'],
+    ['Das Gerät nutzt eine <b>zufällige MAC-Adresse</b>. Das machen vor allem Smartphones, Tablets und Notebooks. Ein Hersteller lässt sich daraus nicht ableiten, und nach einem Wechsel erscheint es als neues Gerät.', 'The device uses a <b>random MAC address</b>. Smartphones, tablets and laptops in particular do this. The manufacturer cannot be derived from it, and after a change it appears as a new device.', 'Het apparaat gebruikt een <b>willekeurig MAC-adres</b>. Dat doen vooral smartphones, tablets en laptops. De fabrikant is daaruit niet af te leiden en na een wissel verschijnt het als nieuw apparaat.', 'L\'appareil utilise une <b>adresse MAC aléatoire</b>. C\'est surtout le cas des smartphones, tablettes et ordinateurs portables. Le fabricant ne peut pas en être déduit et, après un changement, l\'appareil apparaît comme nouveau.', 'Il dispositivo usa un <b>indirizzo MAC casuale</b>. Lo fanno soprattutto smartphone, tablet e portatili. Non se ne può ricavare il produttore e dopo un cambio appare come nuovo dispositivo.', 'El dispositivo usa una <b>dirección MAC aleatoria</b>. Lo hacen sobre todo móviles, tabletas y portátiles. No permite deducir el fabricante y, tras un cambio, aparece como dispositivo nuevo.', 'Urządzenie używa <b>losowego adresu MAC</b>. Robią tak głównie smartfony, tablety i laptopy. Nie da się z niego ustalić producenta, a po zmianie pojawia się jako nowe urządzenie.'],
+    ['Name in Home Assistant', 'Name in Home Assistant', 'Naam in Home Assistant', 'Nom dans Home Assistant', 'Nome in Home Assistant', 'Nombre en Home Assistant', 'Nazwa w Home Assistant'],
+    ['Gespeichert', 'Saved', 'Opgeslagen', 'Enregistré', 'Salvato', 'Guardado', 'Zapisano'],
+    ['Umbenennen', 'Rename', 'Hernoemen', 'Renommer', 'Rinomina', 'Cambiar nombre', 'Zmień nazwę'],
+    ['Bekannt', 'Known', 'Bekend', 'Connu', 'Conosciuto', 'Conocido', 'Znane'],
+    ['Als bekannt markieren', 'Mark as known', 'Als bekend markeren', 'Marquer comme connu', 'Segna come conosciuto', 'Marcar como conocido', 'Oznacz jako znane'],
+    ['bekannt', 'known', 'bekend', 'connu', 'conosciuto', 'conocido', 'znane'],
+    ['noch nicht zugeordnet', 'not assigned yet', 'nog niet toegewezen', 'pas encore identifié', 'non ancora assegnato', 'aún sin identificar', 'jeszcze nieprzypisane'],
+    ['Zum Ausschalten nochmal tippen', 'Tap again to turn off', 'Tik nogmaals om uit te schakelen', 'Toucher à nouveau pour désactiver', 'Tocca di nuovo per disattivare', 'Toca otra vez para apagar', 'Dotknij ponownie, aby wyłączyć'],
+    ['Aus', 'Off', 'Uit', 'Désactivé', 'Disattivato', 'Apagado', 'Wyłączone'],
+    ['Nicht verfügbar', 'Unavailable', 'Niet beschikbaar', 'Indisponible', 'Non disponibile', 'No disponible', 'Niedostępne'],
+    ['Schließen', 'Close', 'Sluiten', 'Fermer', 'Chiudi', 'Cerrar', 'Zamknij'],
+    ['Verlauf öffnen', 'Open history', 'Geschiedenis openen', 'Ouvrir l\'historique', 'Apri cronologia', 'Abrir historial', 'Otwórz historię'],
+    ['Online', 'Online', 'Online', 'En ligne', 'Online', 'Conectado', 'Online'],
+    ['Offline', 'Offline', 'Offline', 'Hors ligne', 'Offline', 'Desconectado', 'Offline'],
+    ['Signal', 'Signal', 'Signaal', 'Signal', 'Segnale', 'Señal', 'Sygnał'],
+    ['Linkrate', 'Link rate', 'Linksnelheid', 'Débit de liaison', 'Velocità di collegamento', 'Velocidad de enlace', 'Prędkość łącza'],
+    ['Linkrate maximal', 'Maximum link rate', 'Maximale linksnelheid', 'Débit de liaison maximal', 'Velocità massima di collegamento', 'Velocidad de enlace máxima', 'Maksymalna prędkość łącza'],
+    ['Heute online', 'Online today', 'Vandaag online', 'En ligne aujourd\'hui', 'Online oggi', 'Conectado hoy', 'Dziś online'],
+    ['Funkband', 'Wi-Fi band', 'Wifi-band', 'Bande Wi-Fi', 'Banda Wi-Fi', 'Banda wifi', 'Pasmo Wi-Fi'],
+    ['Kanal {0}', 'Channel {0}', 'Kanaal {0}', 'Canal {0}', 'Canale {0}', 'Canal {0}', 'Kanał {0}'],
+    ['Netz', 'Network', 'Netwerk', 'Réseau', 'Rete', 'Red', 'Sieć'],
+    ['Gastnetz', 'Guest network', 'Gastnetwerk', 'Réseau invité', 'Rete ospiti', 'Red de invitados', 'Sieć gościnna'],
+    ['Zuletzt gesehen', 'Last seen', 'Laatst gezien', 'Vu pour la dernière fois', 'Visto l\'ultima volta', 'Visto por última vez', 'Ostatnio widziane'],
+    ['vor {0}', '{0} ago', '{0} geleden', 'il y a {0}', '{0} fa', 'hace {0}', '{0} temu'],
+    ['Bewertung', 'Rating', 'Beoordeling', 'Évaluation', 'Valutazione', 'Valoración', 'Ocena'],
+    ['{0} von 100', '{0} of 100', '{0} van 100', '{0} sur 100', '{0} su 100', '{0} de 100', '{0} na 100'],
+    ['Signal nicht gemessen', 'Signal not measured', 'Signaal niet gemeten', 'Signal non mesuré', 'Segnale non misurato', 'Señal no medida', 'Sygnał niezmierzony'],
+    ['keine Auffälligkeiten', 'nothing unusual', 'geen bijzonderheden', 'rien à signaler', 'nessuna anomalia', 'sin incidencias', 'bez uwag'],
+    ['Letzte 24 Stunden', 'Last 24 hours', 'Laatste 24 uur', 'Dernières 24 heures', 'Ultime 24 ore', 'Últimas 24 horas', 'Ostatnie 24 godziny'],
+    ['Letzte {0} Tage', 'Last {0} days', 'Laatste {0} dagen', '{0} derniers jours', 'Ultimi {0} giorni', 'Últimos {0} días', 'Ostatnie {0} dni'],
+    ['jetzt', 'now', 'nu', 'maintenant', 'ora', 'ahora', 'teraz'],
+    ['{0} % der Zeit', '{0} % of the time', '{0} % van de tijd', '{0} % du temps', '{0} % del tempo', '{0} % del tiempo', '{0} % czasu'],
+    ['Signalverlauf', 'Signal history', 'Signaalverloop', 'Historique du signal', 'Andamento del segnale', 'Historial de señal', 'Przebieg sygnału'],
+    ['{0} bis {1} dBm', '{0} to {1} dBm', '{0} tot {1} dBm', '{0} à {1} dBm', 'da {0} a {1} dBm', '{0} a {1} dBm', '{0} do {1} dBm'],
+    ['{0} insgesamt', '{0} in total', '{0} in totaal', '{0} au total', '{0} in totale', '{0} en total', 'łącznie {0}'],
+    ['Was hilft', 'What helps', 'Wat helpt', 'Ce qui aide', 'Cosa aiuta', 'Qué ayuda', 'Co pomoże'],
+    ['Netzwerk', 'Network', 'Netwerk', 'Réseau', 'Rete', 'Red', 'Sieć'],
+    ['Hostname', 'Host name', 'Hostnaam', 'Nom d\'hôte', 'Nome host', 'Nombre de host', 'Nazwa hosta'],
+    ['Feste IP, Markierung entfernen', 'Static IP, remove mark', 'Vast IP, markering verwijderen', 'IP fixe, retirer le marquage', 'IP fisso, rimuovi contrassegno', 'IP fija, quitar marca', 'Stały IP, usuń oznaczenie'],
+    ['Als feste IP markieren', 'Mark as static IP', 'Als vast IP markeren', 'Marquer comme IP fixe', 'Segna come IP fisso', 'Marcar como IP fija', 'Oznacz jako stały IP'],
+    ['Wecksignal gesendet', 'Wake signal sent', 'Weksignaal verzonden', 'Signal de réveil envoyé', 'Segnale di riattivazione inviato', 'Señal de activación enviada', 'Wysłano sygnał wybudzenia'],
+    ['Aufwecken', 'Wake up', 'Wekken', 'Réveiller', 'Riattiva', 'Despertar', 'Wybudź'],
+    ['Taste erscheint in etwa 30 Sekunden', 'Button appears in about 30 seconds', 'Knop verschijnt over ongeveer 30 seconden', 'Le bouton apparaît dans environ 30 secondes', 'Il pulsante appare tra circa 30 secondi', 'El botón aparece en unos 30 segundos', 'Przycisk pojawi się za około 30 sekund'],
+    ['Aufwecken einrichten', 'Set up wake-up', 'Wekken instellen', 'Configurer le réveil', 'Configura riattivazione', 'Configurar activación', 'Skonfiguruj wybudzanie'],
+    ['Das Internet ist getrennt', 'The internet connection is down', 'De internetverbinding is verbroken', 'La connexion Internet est coupée', 'La connessione Internet è interrotta', 'La conexión a Internet está cortada', 'Połączenie z internetem jest przerwane'],
+    ['Prüfe Störungsmeldungen deines Anbieters und die Ereignisse in der FRITZ!Box.', 'Check your provider\'s outage reports and the event log of the FRITZ!Box.', 'Controleer storingsmeldingen van je provider en de gebeurtenissen in de FRITZ!Box.', 'Consultez les incidents signalés par votre fournisseur et les événements de la FRITZ!Box.', 'Controlla gli avvisi di guasto del provider e gli eventi del FRITZ!Box.', 'Consulta los avisos de avería de tu proveedor y los eventos de la FRITZ!Box.', 'Sprawdź komunikaty o awariach dostawcy i zdarzenia w FRITZ!Box.'],
+    ['{0} ungeplante Neuverbindungen in 7 Tagen', '{0} unplanned reconnects in 7 days', '{0} ongeplande herverbindingen in 7 dagen', '{0} reconnexions imprévues en 7 jours', '{0} riconnessioni impreviste in 7 giorni', '{0} reconexiones imprevistas en 7 días', 'Nieplanowane ponowne połączenia w 7 dni: {0}'],
+    ['Üblich ist höchstens eine pro Tag, und dann immer zur gleichen Zeit. Die Karte „Leitung“ zeigt die Zeitpunkte.', 'One per day at most is usual, and then always at the same time. The “Line” card shows when they happened.', 'Hoogstens één per dag is gebruikelijk, en dan steeds op dezelfde tijd. De kaart "Lijn" toont de tijdstippen.', 'Une par jour au maximum est normal, et toujours à la même heure. La carte « Ligne » indique les heures.', 'Al massimo una al giorno è normale, e sempre alla stessa ora. La scheda "Linea" mostra gli orari.', 'Lo normal es una al día como máximo, y siempre a la misma hora. La tarjeta «Línea» muestra las horas.', 'Zwykle zdarza się najwyżej jedno dziennie, zawsze o tej samej porze. Godziny pokazuje karta „Linia”.'],
+    ['Störabstand der Leitung nur {0} dB', 'Noise margin of the line only {0} dB', 'Ruismarge van de lijn slechts {0} dB', 'Marge de bruit de la ligne de seulement {0} dB', 'Margine di rumore della linea di soli {0} dB', 'Margen de ruido de la línea de solo {0} dB', 'Margines szumów linii tylko {0} dB'],
+    ['Unter 6 dB steigt das Risiko für Abbrüche. Prüfe TAE-Dose und Kabel, danach sprich den Anbieter an.', 'Below 6 dB the risk of dropouts rises. Check the wall socket and cable, then contact your provider.', 'Onder 6 dB neemt de kans op uitval toe. Controleer wandcontactdoos en kabel en neem daarna contact op met je provider.', 'En dessous de 6 dB, le risque de coupure augmente. Vérifiez la prise murale et le câble, puis contactez votre fournisseur.', 'Sotto i 6 dB aumenta il rischio di interruzioni. Controlla presa e cavo, poi contatta il provider.', 'Por debajo de 6 dB aumenta el riesgo de cortes. Revisa la roseta y el cable y después contacta con tu proveedor.', 'Poniżej 6 dB rośnie ryzyko przerw. Sprawdź gniazdko i kabel, a potem skontaktuj się z dostawcą.'],
+    ['{0} mit vielen Geräten zugleich', '{0} with many devices at once', '{0} met veel apparaten tegelijk', '{0} avec de nombreux appareils à la fois', '{0} con molti dispositivi insieme', '{0} con muchos dispositivos a la vez', '{0} wielu urządzeń naraz'],
+    ['Ausfall', 'outage', 'uitval', 'panne', 'guasto', 'caída', 'awaria'],
+    ['Ausfälle', 'outages', 'uitvallen', 'pannes', 'guasti', 'caídas', 'awarie^awarii'],
+    ['Zuletzt {0} mit {1} Geräten. Das passt zu Neustart, Kanalwechsel oder einem Problem am Zugangspunkt. Einzelnen Geräten wird das nicht angerechnet.', 'Most recently {0} with {1} devices. This fits a restart, a channel change or a problem at the access point. It is not held against individual devices.', 'Laatst {0} met {1} apparaten. Dat past bij een herstart, kanaalwissel of probleem bij het toegangspunt. Afzonderlijke apparaten wordt dit niet aangerekend.', 'Dernière en date : {0} avec {1} appareils. Cela correspond à un redémarrage, un changement de canal ou un problème du point d\'accès. Ce n\'est pas imputé aux appareils.', 'L\'ultima {0} con {1} dispositivi. È compatibile con un riavvio, un cambio di canale o un problema al punto di accesso. Non pesa sui singoli dispositivi.', 'La última, {0} con {1} dispositivos. Encaja con un reinicio, un cambio de canal o un problema del punto de acceso. No penaliza a cada dispositivo.', 'Ostatnio {0}, liczba urządzeń: {1}. Pasuje to do restartu, zmiany kanału lub problemu z punktem dostępowym. Nie obciąża to poszczególnych urządzeń.'],
+    ['{0}: {1} von {2} WLAN-Geräten mit schwachem Signal', '{0}: {1} of {2} Wi-Fi devices with a weak signal', '{0}: {1} van {2} wifi-apparaten met zwak signaal', '{0} : {1} appareils Wi-Fi sur {2} avec un signal faible', '{0}: {1} dispositivi Wi-Fi su {2} con segnale debole', '{0}: {1} de {2} dispositivos wifi con señal débil', '{0}: {1} z {2} urządzeń Wi-Fi ze słabym sygnałem'],
+    ['Der Zugangspunkt steht ungünstig, oder die Geräte hängen am falschen. Ändere den Standort oder ergänze einen Repeater.', 'The access point is poorly placed, or the devices use the wrong one. Move it or add a repeater.', 'Het toegangspunt staat ongunstig, of de apparaten gebruiken het verkeerde. Verplaats het of voeg een repeater toe.', 'Le point d\'accès est mal placé ou les appareils utilisent le mauvais. Déplacez-le ou ajoutez un répéteur.', 'Il punto di accesso è in una posizione sfavorevole o i dispositivi usano quello sbagliato. Spostalo o aggiungi un ripetitore.', 'El punto de acceso está mal situado o los dispositivos usan el equivocado. Cámbialo de sitio o añade un repetidor.', 'Punkt dostępowy stoi niekorzystnie albo urządzenia korzystają z niewłaściwego. Przestaw go lub dodaj repeater.'],
+    ['{0} ist schwach angebunden ({1} dBm)', '{0} is poorly connected ({1} dBm)', '{0} is zwak verbonden ({1} dBm)', '{0} est mal relié ({1} dBm)', '{0} è collegato debolmente ({1} dBm)', '{0} tiene un enlace débil ({1} dBm)', '{0} ma słabe połączenie ({1} dBm)'],
+    ['Alle Geräte an diesem Repeater werden dadurch langsamer. Stell ihn näher an {0} oder verbinde ihn per LAN-Kabel.', 'This slows down every device on this repeater. Move it closer to {0} or connect it with a LAN cable.', 'Daardoor worden alle apparaten op deze repeater trager. Zet hem dichter bij {0} of verbind hem met een LAN-kabel.', 'Tous les appareils de ce répéteur en sont ralentis. Rapprochez-le de {0} ou reliez-le par câble LAN.', 'Rallenta tutti i dispositivi su questo ripetitore. Avvicinalo a {0} o collegalo con un cavo LAN.', 'Ralentiza todos los dispositivos de este repetidor. Acércalo a {0} o conéctalo con un cable LAN.', 'Spowalnia to wszystkie urządzenia na tym repeaterze. Przysuń go do {0} lub podłącz kablem LAN.'],
+    ['Aussetzer häufen sich zwischen {0} und {1} Uhr', 'Dropouts cluster between {0}:00 and {1}:00', 'Onderbrekingen vallen vaak tussen {0} en {1} uur', 'Les coupures se concentrent entre {0} h et {1} h', 'Le interruzioni si concentrano tra le {0} e le {1}', 'Los cortes se concentran entre las {0} y las {1} h', 'Przerwy skupiają się między {0}:00 a {1}:00'],
+    ['{0} von {1} liegen in diesem Zeitfenster. Das spricht für etwas Regelmäßiges wie Zeitschaltung, Backup oder automatische Kanalwahl.', '{0} of {1} fall into this window. That points to something regular such as a timer, a backup or automatic channel selection.', '{0} van {1} vallen in dit tijdvak. Dat wijst op iets regelmatigs, zoals een tijdschakelaar, back-up of automatische kanaalkeuze.', '{0} sur {1} tombent dans ce créneau. Cela évoque un événement régulier : minuterie, sauvegarde ou choix automatique du canal.', '{0} su {1} cadono in questa fascia. Fa pensare a qualcosa di regolare come un timer, un backup o la scelta automatica del canale.', '{0} de {1} caen en esta franja. Apunta a algo periódico, como un temporizador, una copia de seguridad o la elección automática de canal.', '{0} z {1} przypada na ten przedział. Wskazuje to na coś regularnego, np. wyłącznik czasowy, kopię zapasową lub automatyczny wybór kanału.'],
+    ['Internet', 'Internet', 'Internet', 'Internet', 'Internet', 'Internet', 'Internet'],
+    ['Stabilität', 'Stability', 'Stabiliteit', 'Stabilité', 'Stabilità', 'Estabilidad', 'Stabilność'],
+    ['Kein Internet', 'No internet', 'Geen internet', 'Pas d\'Internet', 'Nessuna connessione Internet', 'Sin Internet', 'Brak internetu'],
+    ['Dein Netz', 'Your network', 'Je netwerk', 'Votre réseau', 'La tua rete', 'Tu red', 'Twoja sieć'],
+    ['{0} Probleme', '{0} problems', '{0} problemen', '{0} des problèmes', '{0} problemi', '{0} problemas', '{0} problemy'],
+    ['Gerät hat', 'device has', 'apparaat heeft', 'appareil a', 'dispositivo ha', 'dispositivo tiene', 'urządzenie ma'],
+    ['Geräte haben', 'devices have', 'apparaten hebben', 'appareils ont', 'dispositivi hanno', 'dispositivos tienen', 'urządzenia mają^urządzeń ma'],
+    ['Läuft, mit kleinen Schwächen', 'Running, with minor weaknesses', 'Werkt, met kleine zwakke plekken', 'Fonctionne, avec de petites faiblesses', 'Funziona, con piccole debolezze', 'Funciona, con pequeñas debilidades', 'Działa, z drobnymi słabościami'],
+    ['Dein Netz läuft rund', 'Your network is running smoothly', 'Je netwerk draait soepel', 'Votre réseau fonctionne bien', 'La tua rete funziona bene', 'Tu red funciona bien', 'Twoja sieć działa bez zarzutu'],
+    ['{0} · {1} online', '{0} · {1} online', '{0} · {1} online', '{0} · {1} en ligne', '{0} · {1} online', '{0} · {1} en línea', '{0} · {1} online'],
+    ['nicht gemessen', 'not measured', 'niet gemeten', 'non mesuré', 'non misurato', 'no medido', 'nie zmierzono'],
+    [' Prozent', ' percent', ' procent', ' pour cent', ' percento', ' por ciento', ' procent'],
+    ['Gerät', 'device', 'apparaat', 'appareil', 'dispositivo', 'dispositivo', 'urządzenie'],
+    ['Geräte', 'devices', 'apparaten', 'appareils', 'dispositivi', 'dispositivos', 'urządzenia^urządzeń'],
+    ['Download', 'Download', 'Download', 'Descendant', 'Download', 'Bajada', 'Pobieranie'],
+    ['Upload', 'Upload', 'Upload', 'Montant', 'Upload', 'Subida', 'Wysyłanie'],
+    ['Verbunden seit', 'Connected for', 'Verbonden sinds', 'Connecté depuis', 'Connesso da', 'Conectado desde hace', 'Połączono od'],
+    ['Neu im Netz', 'New on the network', 'Nieuw in het netwerk', 'Nouveau sur le réseau', 'Nuovo in rete', 'Nuevo en la red', 'Nowe w sieci'],
+    ['Verfügbarkeit', 'Availability', 'Beschikbaarheid', 'Disponibilité', 'Disponibilità', 'Disponibilidad', 'Dostępność'],
+    ['letzte 7 Tage', 'last 7 days', 'laatste 7 dagen', '7 derniers jours', 'ultimi 7 giorni', 'últimos 7 días', 'ostatnie 7 dni'],
+    ['Verlauf wird ausgewertet …', 'Analysing history …', 'Geschiedenis analyseren …', 'Analyse de l\'historique …', 'Analisi della cronologia …', 'Analizando el historial …', 'Analizowanie historii …'],
+    ['Das fällt auf', 'Worth a look', 'Dit valt op', 'Points à surveiller', 'Da notare', 'Lo que llama la atención', 'Na co zwrócić uwagę'],
+    ['und {0} weitere in der Analyse', 'and {0} more in the analysis', 'en {0} meer in de analyse', 'et {0} autres dans l\'analyse', 'e altri {0} nell\'analisi', 'y {0} más en el análisis', 'i {0} więcej w analizie'],
+    ['Geräte im Blick', 'Devices to watch', 'Apparaten in beeld', 'Appareils à surveiller', 'Dispositivi da tenere d\'occhio', 'Dispositivos a vigilar', 'Urządzenia do obserwacji'],
+    ['{0} % von {1}', '{0} % of {1}', '{0} % van {1}', '{0} % de {1}', '{0} % di {1}', '{0} % de {1}', '{0} % z {1}'],
+    ['<b>Anzeigen</b>', '<b>Show</b>', '<b>Tonen</b>', '<b>Afficher</b>', '<b>Mostra</b>', '<b>Mostrar</b>', '<b>Pokaż</b>'],
+    ['Status unbekannt', 'Status unknown', 'Status onbekend', 'État inconnu', 'Stato sconosciuto', 'Estado desconocido', 'Stan nieznany'],
+    ['Verbunden', 'Connected', 'Verbonden', 'Connecté', 'Connesso', 'Conectado', 'Połączono'],
+    ['Leitung da, kein Internet', 'Line up, no internet', 'Lijn actief, geen internet', 'Ligne active, pas d\'Internet', 'Linea attiva, nessun Internet', 'Línea activa, sin Internet', 'Linia działa, brak internetu'],
+    ['Getrennt', 'Disconnected', 'Verbroken', 'Déconnecté', 'Disconnesso', 'Desconectado', 'Rozłączono'],
+    ['über {0}', 'via {0}', 'via {0}', 'via {0}', 'tramite {0}', 'por {0}', 'przez {0}'],
+    ['Diese FRITZ!Box liefert keine Durchsatzwerte. Aktiviere dort „Statusinformationen über UPnP übertragen“.', 'This FRITZ!Box provides no throughput values. Enable “Transmit status information over UPnP” there.', 'Deze FRITZ!Box levert geen doorvoerwaarden. Schakel daar "Statusinformatie via UPnP verzenden" in.', 'Cette FRITZ!Box ne fournit pas de débits. Activez-y la transmission des informations d\'état par UPnP.', 'Questo FRITZ!Box non fornisce valori di traffico. Attiva lì la trasmissione delle informazioni di stato tramite UPnP.', 'Esta FRITZ!Box no ofrece valores de tráfico. Activa en ella el envío de información de estado por UPnP.', 'Ta FRITZ!Box nie podaje przepustowości. Włącz w niej przesyłanie informacji o stanie przez UPnP.'],
+    ['Neu verbinden', 'Reconnect', 'Opnieuw verbinden', 'Reconnecter', 'Riconnetti', 'Reconectar', 'Połącz ponownie'],
+    ['Internet kurz trennen?', 'Cut internet briefly?', 'Internet kort verbreken?', 'Couper brièvement Internet ?', 'Interrompere brevemente Internet?', '¿Cortar Internet un momento?', 'Na chwilę rozłączyć internet?'],
+    ['1 Stunde', '1 hour', '1 uur', '1 heure', '1 ora', '1 hora', '1 godzina'],
+    ['6 Stunden', '6 hours', '6 uur', '6 heures', '6 ore', '6 horas', '6 godzin'],
+    ['24 Stunden', '24 hours', '24 uur', '24 heures', '24 ore', '24 horas', '24 godziny'],
+    ['Noch keine Langzeitstatistik vorhanden', 'No long-term statistics available yet', 'Nog geen langetermijnstatistieken beschikbaar', 'Pas encore de statistiques à long terme', 'Statistiche a lungo termine non ancora disponibili', 'Aún no hay estadísticas a largo plazo', 'Brak jeszcze statystyk długoterminowych'],
+    ['1 Std.', '1 h', '1 u', '1 h', '1 h', '1 h', '1 godz.'],
+    ['6 Std.', '6 h', '6 u', '6 h', '6 h', '6 h', '6 godz.'],
+    ['Datenverkehr', 'Traffic', 'Dataverkeer', 'Trafic', 'Traffico', 'Tráfico', 'Ruch danych'],
+    ['Keine Durchsatz-Sensoren vorhanden.', 'No throughput sensors available.', 'Geen doorvoersensoren aanwezig.', 'Aucun capteur de débit disponible.', 'Nessun sensore di traffico disponibile.', 'No hay sensores de tráfico.', 'Brak czujników przepustowości.'],
+    ['Höchstes Stundenmittel', 'Highest hourly average', 'Hoogste uurgemiddelde', 'Moyenne horaire maximale', 'Media oraria più alta', 'Media horaria máxima', 'Najwyższa średnia godzinowa'],
+    ['Spitze', 'Peak', 'Piek', 'Pic', 'Picco', 'Pico', 'Szczyt'],
+    ['Datenvolumen pro Tag', 'Data volume per day', 'Datavolume per dag', 'Volume de données par jour', 'Volume dati al giorno', 'Volumen de datos por día', 'Ilość danych na dzień'],
+    ['Diesen Monat erfasst', 'Recorded this month', 'Deze maand vastgelegd', 'Enregistré ce mois-ci', 'Registrato questo mese', 'Registrado este mes', 'Zapisano w tym miesiącu'],
+    ['Dieser Monat', 'This month', 'Deze maand', 'Ce mois-ci', 'Questo mese', 'Este mes', 'Ten miesiąc'],
+    ['Pro Tag im Schnitt', 'Daily average', 'Gemiddeld per dag', 'Moyenne par jour', 'Media giornaliera', 'Media diaria', 'Średnio dziennie'],
+    ['Hochrechnung Monatsende', 'Projected month end', 'Prognose maandeinde', 'Projection fin de mois', 'Previsione a fine mese', 'Previsión a fin de mes', 'Prognoza na koniec miesiąca'],
+    ['{0} % vom Tarif ({1})', '{0} % of your plan ({1})', '{0} % van je abonnement ({1})', '{0} % du forfait ({1})', '{0} % del contratto ({1})', '{0} % de la tarifa ({1})', '{0} % umowy ({1})'],
+    ['davon nutzbar {0}', '{0} of it usable', 'daarvan bruikbaar {0}', 'dont {0} utilisables', 'di cui utilizzabili {0}', 'de ellos utilizables {0}', 'w tym użyteczne {0}'],
+    ['Instabil', 'Unstable', 'Instabiel', 'Instable', 'Instabile', 'Inestable', 'Niestabilna'],
+    ['Beobachten', 'Keep an eye on it', 'In de gaten houden', 'À surveiller', 'Da osservare', 'Vigilar', 'Do obserwacji'],
+    ['Stabil', 'Stable', 'Stabiel', 'Stable', 'Stabile', 'Estable', 'Stabilna'],
+    ['Wird geprüft', 'Checking', 'Wordt gecontroleerd', 'Vérification', 'Verifica in corso', 'Comprobando', 'Sprawdzanie'],
+    ['Leitung', 'Line', 'Lijn', 'Ligne', 'Linea', 'Línea', 'Linia'],
+    ['Anschluss über {0}', 'Connected via {0}', 'Aansluiting via {0}', 'Raccordement via {0}', 'Collegamento tramite {0}', 'Conexión por {0}', 'Łącze przez {0}'],
+    ['Leitungsqualität', 'Line quality', 'Lijnkwaliteit', 'Qualité de la ligne', 'Qualità della linea', 'Calidad de la línea', 'Jakość linii'],
+    ['Störabstand ↓', 'Noise margin ↓', 'Ruismarge ↓', 'Marge de bruit ↓', 'Margine di rumore ↓', 'Margen de ruido ↓', 'Margines szumów ↓'],
+    ['Störabstand ↑', 'Noise margin ↑', 'Ruismarge ↑', 'Marge de bruit ↑', 'Margine di rumore ↑', 'Margen de ruido ↑', 'Margines szumów ↑'],
+    ['Dämpfung ↓', 'Attenuation ↓', 'Demping ↓', 'Atténuation ↓', 'Attenuazione ↓', 'Atenuación ↓', 'Tłumienie ↓'],
+    ['Dämpfung ↑', 'Attenuation ↑', 'Demping ↑', 'Atténuation ↑', 'Attenuazione ↑', 'Atenuación ↑', 'Tłumienie ↑'],
+    ['Störabstand und Dämpfung sind ab Werk deaktiviert. Aktiviere die vier Entitäten beim Gerät deiner FRITZ!Box, dann erscheinen sie hier.', 'Noise margin and attenuation are disabled by default. Enable the four entities on your FRITZ!Box device and they will appear here.', 'Ruismarge en demping zijn standaard uitgeschakeld. Schakel de vier entiteiten bij het apparaat van je FRITZ!Box in, dan verschijnen ze hier.', 'La marge de bruit et l\'atténuation sont désactivées par défaut. Activez les quatre entités de votre FRITZ!Box pour les voir ici.', 'Margine di rumore e attenuazione sono disattivati di default. Attiva le quattro entità del tuo FRITZ!Box e appariranno qui.', 'El margen de ruido y la atenuación están desactivados de fábrica. Activa las cuatro entidades de tu FRITZ!Box y aparecerán aquí.', 'Margines szumów i tłumienie są domyślnie wyłączone. Włącz cztery encje swojej FRITZ!Box, a pojawią się tutaj.'],
+    ['Neuverbindungen', 'Reconnects', 'Herverbindingen', 'Reconnexions', 'Riconnessioni', 'Reconexiones', 'Ponowne połączenia'],
+    ['dauert an', 'ongoing', 'duurt nog voort', 'en cours', 'in corso', 'continúa', 'trwa'],
+    ['kurz', 'brief', 'kort', 'bref', 'breve', 'breve', 'krótko'],
+    ['<b>{0} immer etwa zur gleichen Zeit</b> (gegen {1} Uhr). Das ist vermutlich die automatische Trennung und zählt nicht als Störung.', '<b>{0}, always at about the same time</b> (around {1}). This is probably the automatic disconnection and does not count as a fault.', '<b>{0}, steeds rond dezelfde tijd</b> (rond {1} uur). Dit is waarschijnlijk de automatische verbreking en telt niet als storing.', '<b>{0}, toujours à peu près à la même heure</b> (vers {1}). Il s\'agit probablement de la déconnexion automatique, qui ne compte pas comme incident.', '<b>{0}, sempre più o meno alla stessa ora</b> (verso le {1}). È probabilmente la disconnessione automatica e non conta come guasto.', '<b>{0}, siempre más o menos a la misma hora</b> (hacia las {1}). Probablemente sea la desconexión automática y no cuenta como avería.', '<b>{0}, zawsze mniej więcej o tej samej porze</b> (około {1}). To zapewne automatyczne rozłączenie i nie liczy się jako awaria.'],
+    ['Trennung', 'disconnection', 'verbreking', 'déconnexion', 'disconnessione', 'desconexión', 'rozłączenie'],
+    ['Trennungen', 'disconnections', 'verbrekingen', 'déconnexions', 'disconnessioni', 'desconexiones', 'rozłączenia^rozłączeń'],
+    ['{0} % verfügbar', '{0} % available', '{0} % beschikbaar', '{0} % disponible', '{0} % disponibile', '{0} % disponible', '{0} % dostępności'],
+    ['Zugangspunkt', 'Access point', 'Toegangspunt', 'Point d\'accès', 'Punto di accesso', 'Punto de acceso', 'Punkt dostępowy'],
+    ['online', 'online', 'online', 'en ligne', 'online', 'conectado', 'online'],
+    ['{0} weitere anzeigen', 'Show {0} more', '{0} meer tonen', 'Afficher {0} de plus', 'Mostra altri {0}', 'Mostrar {0} más', 'Pokaż jeszcze {0}'],
+    ['Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.', 'No devices found. Enable network device tracking in the integration\'s options.', 'Geen apparaten gevonden. Schakel in de opties van de integratie het volgen van netwerkapparaten in.', 'Aucun appareil trouvé. Activez le suivi des appareils réseau dans les options de l\'intégration.', 'Nessun dispositivo trovato. Attiva il tracciamento dei dispositivi di rete nelle opzioni dell\'integrazione.', 'No se han encontrado dispositivos. Activa el seguimiento de dispositivos de red en las opciones de la integración.', 'Nie znaleziono urządzeń. Włącz śledzenie urządzeń sieciowych w opcjach integracji.'],
+    ['Netzwerk unbekannt', 'Unknown network', 'Netwerk onbekend', 'Réseau inconnu', 'Rete sconosciuta', 'Red desconocida', 'Nieznana sieć'],
+    ['zuletzt vor {0}', 'last seen {0} ago', 'laatst {0} geleden', 'vu il y a {0}', 'visto {0} fa', 'visto hace {0}', 'ostatnio {0} temu'],
+    ['offline', 'offline', 'offline', 'hors ligne', 'offline', 'desconectado', 'offline'],
+    ['Gast', 'Guest', 'Gast', 'Invité', 'Ospite', 'Invitado', 'Gość'],
+    ['Name, Hersteller, IP oder WLAN', 'Name, manufacturer, IP or Wi-Fi', 'Naam, fabrikant, IP of wifi', 'Nom, fabricant, IP ou Wi-Fi', 'Nome, produttore, IP o Wi-Fi', 'Nombre, fabricante, IP o wifi', 'Nazwa, producent, IP lub Wi-Fi'],
+    ['Geräte suchen', 'Search devices', 'Apparaten zoeken', 'Rechercher des appareils', 'Cerca dispositivi', 'Buscar dispositivos', 'Szukaj urządzeń'],
+    ['{0} von {1} Geräten online', '{0} of {1} devices online', '{0} van {1} apparaten online', '{0} appareils sur {1} en ligne', '{0} dispositivi su {1} online', '{0} de {1} dispositivos conectados', '{0} z {1} urządzeń online'],
+    ['Die FRITZ!Box liefert keine Mesh-Informationen, deshalb fehlen Zugangspunkt und Verbindungsart. Ist in den Optionen der Integration die „alte Erkennungsmethode“ aktiv, schalte sie aus.', 'The FRITZ!Box provides no mesh information, so access point and connection type are missing. If the “old discovery method” is enabled in the integration\'s options, turn it off.', 'De FRITZ!Box levert geen mesh-informatie, daarom ontbreken toegangspunt en verbindingstype. Is in de opties van de integratie de "oude detectiemethode" actief, schakel die dan uit.', 'La FRITZ!Box ne fournit pas d\'informations Mesh : le point d\'accès et le type de connexion manquent donc. Si « l\'ancienne méthode de détection » est active dans les options de l\'intégration, désactivez-la.', 'Il FRITZ!Box non fornisce informazioni Mesh, quindi mancano punto di accesso e tipo di connessione. Se nelle opzioni dell\'integrazione è attivo il "vecchio metodo di rilevamento", disattivalo.', 'La FRITZ!Box no ofrece información Mesh, por eso faltan el punto de acceso y el tipo de conexión. Si el «método de detección antiguo» está activo en las opciones de la integración, desactívalo.', 'FRITZ!Box nie podaje informacji Mesh, dlatego brakuje punktu dostępowego i rodzaju połączenia. Jeśli w opcjach integracji włączona jest „stara metoda wykrywania”, wyłącz ją.'],
+    ['Alle', 'All', 'Alle', 'Tous', 'Tutti', 'Todos', 'Wszystkie'],
+    ['Schwach', 'Weak', 'Zwak', 'Faible', 'Debole', 'Débil', 'Słabe'],
+    ['Kein Gerät passt zu dieser Auswahl.', 'No device matches this selection.', 'Geen apparaat past bij deze selectie.', 'Aucun appareil ne correspond à cette sélection.', 'Nessun dispositivo corrisponde a questa selezione.', 'Ningún dispositivo coincide con esta selección.', 'Żadne urządzenie nie pasuje do wyboru.'],
+    ['Alle {0} anzeigen', 'Show all {0}', 'Alle {0} tonen', 'Tout afficher ({0})', 'Mostra tutti ({0})', 'Mostrar todos ({0})', 'Pokaż wszystkie ({0})'],
+    ['3 Tage', '3 days', '3 dagen', '3 jours', '3 giorni', '3 días', '3 dni'],
+    ['Analyse', 'Analysis', 'Analyse', 'Analyse', 'Analisi', 'Análisis', 'Analiza'],
+    ['Kein Gerät ist auffällig', 'No device stands out', 'Geen apparaat valt op', 'Aucun appareil à signaler', 'Nessun dispositivo anomalo', 'Ningún dispositivo llama la atención', 'Żadne urządzenie nie budzi uwag'],
+    ['Weder schwache Signale noch wiederholte Aussetzer.', 'Neither weak signals nor repeated dropouts.', 'Geen zwakke signalen en geen herhaalde onderbrekingen.', 'Ni signal faible ni coupures répétées.', 'Né segnali deboli né interruzioni ripetute.', 'Ni señales débiles ni cortes repetidos.', 'Brak słabych sygnałów i powtarzających się przerw.'],
+    ['Nur auffällige', 'Only noticeable ones', 'Alleen opvallende', 'Seulement ceux à surveiller', 'Solo quelli anomali', 'Solo los llamativos', 'Tylko wymagające uwagi'],
+    ['Alle {0} Geräte anzeigen', 'Show all {0} devices', 'Alle {0} apparaten tonen', 'Afficher les {0} appareils', 'Mostra tutti i {0} dispositivi', 'Mostrar los {0} dispositivos', 'Pokaż wszystkie urządzenia ({0})'],
+    ['Anschluss und Zugangspunkte sind unauffällig', 'Line and access points look fine', 'Aansluiting en toegangspunten zijn in orde', 'Ligne et points d\'accès sans anomalie', 'Linea e punti di accesso regolari', 'Línea y puntos de acceso sin incidencias', 'Łącze i punkty dostępowe bez uwag'],
+    ['Keine gehäuften Ausfälle, keine Schwäche an der Leitung.', 'No clustered outages, no weakness on the line.', 'Geen opeenhoping van uitval, geen zwakte op de lijn.', 'Pas de pannes groupées, pas de faiblesse sur la ligne.', 'Nessun guasto ricorrente, nessuna debolezza sulla linea.', 'Sin caídas acumuladas ni debilidades en la línea.', 'Brak nagromadzonych awarii i słabości linii.'],
+    ['{0} mit schwachem Signal', '{0} with a weak signal', '{0} met zwak signaal', '{0} avec un signal faible', '{0} con segnale debole', '{0} con señal débil', '{0} ze słabym sygnałem'],
+    ['Keine Mesh-Informationen vorhanden.', 'No mesh information available.', 'Geen mesh-informatie beschikbaar.', 'Aucune information Mesh disponible.', 'Nessuna informazione Mesh disponibile.', 'No hay información Mesh.', 'Brak informacji Mesh.'],
+    ['Aussetzer nach Uhrzeit', 'Dropouts by time of day', 'Onderbrekingen per tijdstip', 'Coupures selon l\'heure', 'Interruzioni per ora del giorno', 'Cortes por hora del día', 'Przerwy według pory dnia'],
+    ['0 Uhr', '0:00', '0 uur', '0 h', 'Ore 0', '0 h', '0:00'],
+    ['{0} bis {1} Uhr: {2}', '{0}:00 to {1}:00: {2}', '{0} tot {1} uur: {2}', '{0} h à {1} h : {2}', 'dalle {0} alle {1}: {2}', 'de {0} a {1} h: {2}', '{0}:00 do {1}:00: {2}'],
+    ['Die meisten Aussetzer liegen zwischen {0} und {1} Uhr ({2} von {3}).', 'Most dropouts happen between {0}:00 and {1}:00 ({2} of {3}).', 'De meeste onderbrekingen vallen tussen {0} en {1} uur ({2} van {3}).', 'La plupart des coupures ont lieu entre {0} h et {1} h ({2} sur {3}).', 'La maggior parte delle interruzioni avviene tra le {0} e le {1} ({2} su {3}).', 'La mayoría de los cortes ocurre entre las {0} y las {1} h ({2} de {3}).', 'Najwięcej przerw przypada między {0}:00 a {1}:00 ({2} z {3}).'],
+    ['{0} Aussetzer, über den Tag verteilt. Ein festes Zeitmuster ist nicht zu erkennen.', '{0} dropouts spread over the day. There is no clear time pattern.', '{0} onderbrekingen, verspreid over de dag. Een vast tijdpatroon is niet te zien.', '{0} coupures réparties sur la journée. Aucun schéma horaire net.', '{0} interruzioni distribuite nella giornata. Nessuno schema orario evidente.', '{0} cortes repartidos a lo largo del día. No se aprecia un patrón horario.', 'Liczba przerw: {0}, rozłożone w ciągu dnia. Nie widać stałego wzorca.'],
+    ['Keine Aussetzer im Zeitraum', 'No dropouts in this period', 'Geen onderbrekingen in deze periode', 'Aucune coupure sur la période', 'Nessuna interruzione nel periodo', 'Sin cortes en el periodo', 'Brak przerw w tym okresie'],
+    ['Für ein Zeitmuster gibt es nichts auszuwerten.', 'There is nothing to analyse for a time pattern.', 'Er is niets te analyseren voor een tijdpatroon.', 'Rien à analyser pour un schéma horaire.', 'Non c\'è nulla da analizzare per uno schema orario.', 'No hay nada que analizar para un patrón horario.', 'Nie ma czego analizować pod kątem wzorca czasowego.'],
+    ['Als Aussetzer zählt, wenn ein Gerät weniger als {0} Minuten offline war. Ganz kurze Unterbrechungen sieht Home Assistant nicht.', 'A dropout is counted when a device was offline for less than {0} minutes. Home Assistant does not see very brief interruptions.', 'Als onderbreking telt wanneer een apparaat korter dan {0} minuten offline was. Heel korte onderbrekingen ziet Home Assistant niet.', 'Une coupure est comptée quand un appareil a été hors ligne moins de {0} minutes. Home Assistant ne voit pas les interruptions très brèves.', 'Conta come interruzione quando un dispositivo è rimasto offline per meno di {0} minuti. Home Assistant non vede interruzioni molto brevi.', 'Se cuenta como corte si un dispositivo estuvo desconectado menos de {0} minutos. Home Assistant no ve interrupciones muy breves.', 'Przerwa liczy się, gdy urządzenie było offline krócej niż {0} min. Bardzo krótkich przerw Home Assistant nie widzi.'],
+    ['{0} ausgewertet', '{0} analysed', '{0} geanalyseerd', '{0} analysés', '{0} analizzati', '{0} analizados', 'Przeanalizowano: {0}'],
+    ['schlecht', 'poor', 'slecht', 'mauvais', 'scarsi', 'malos', 'słabe'],
+    ['beobachten', 'to watch', 'in de gaten houden', 'à surveiller', 'da osservare', 'a vigilar', 'do obserwacji'],
+    ['stabil', 'stable', 'stabiel', 'stables', 'stabili', 'estables', 'stabilne'],
+    ['ohne Signalwert', 'without signal value', 'zonder signaalwaarde', 'sans valeur de signal', 'senza valore di segnale', 'sin valor de señal', 'bez pomiaru sygnału'],
+    ['Zugangspunkte', 'Access points', 'Toegangspunten', 'Points d\'accès', 'Punti di accesso', 'Puntos de acceso', 'Punkty dostępowe'],
+    ['Uhrzeiten', 'Times', 'Tijdstippen', 'Horaires', 'Orari', 'Horas', 'Godziny'],
+    ['<b>Für {0} fehlt die Signalstärke.</b> Einschalten kannst du sie in der Karte „Geräteverwaltung“ unter „Aufräumen“.', '<b>Signal strength is missing for {0}.</b> You can switch it on in the “Device management” card under “Clean up”.', '<b>Voor {0} ontbreekt de signaalsterkte.</b> Inschakelen kan in de kaart "Apparaatbeheer" onder "Opruimen".', '<b>L\'intensité du signal manque pour {0}.</b> Vous pouvez l\'activer dans la carte « Gestion des appareils » sous « Nettoyer ».', '<b>Per {0} manca l\'intensità del segnale.</b> Puoi attivarla nella scheda "Gestione dispositivi" in "Pulizia".', '<b>Falta la intensidad de señal de {0}.</b> Puedes activarla en la tarjeta «Gestión de dispositivos», en «Limpiar».', '<b>Brak siły sygnału dla {0}.</b> Włączysz ją w karcie „Zarządzanie urządzeniami” w zakładce „Porządki”.'],
+    ['WLAN-Gerät', 'Wi-Fi device', 'wifi-apparaat', 'appareil Wi-Fi', 'dispositivo Wi-Fi', 'dispositivo wifi', 'urządzenie Wi-Fi'],
+    ['WLAN-Geräte', 'Wi-Fi devices', 'wifi-apparaten', 'appareils Wi-Fi', 'dispositivi Wi-Fi', 'dispositivos wifi', 'urządzenia Wi-Fi^urządzeń Wi-Fi'],
+    ['Aktivität', 'Activity', 'Activiteit', 'Activité', 'Attività', 'Actividad', 'Aktywność'],
+    ['Automatische Neuverbindung', 'Automatic reconnect', 'Automatische herverbinding', 'Reconnexion automatique', 'Riconnessione automatica', 'Reconexión automática', 'Automatyczne ponowne połączenie'],
+    ['Internet neu verbunden', 'Internet reconnected', 'Internet opnieuw verbonden', 'Internet reconnecté', 'Internet riconnesso', 'Internet reconectado', 'Internet połączony ponownie'],
+    ['{0} Geräte gleichzeitig weg', '{0} devices gone at once', '{0} apparaten tegelijk weg', '{0} appareils disparus en même temps', '{0} dispositivi spariti insieme', '{0} dispositivos caídos a la vez', 'Urządzenia zniknęły jednocześnie: {0}'],
+    ['{0} ist online', '{0} is online', '{0} is online', '{0} est en ligne', '{0} è online', '{0} está conectado', '{0} jest online'],
+    ['{0} ist offline', '{0} is offline', '{0} is offline', '{0} est hors ligne', '{0} è offline', '{0} está desconectado', '{0} jest offline'],
+    ['Geräte online', 'devices online', 'apparaten online', 'appareils en ligne', 'dispositivi online', 'dispositivos conectados', 'urządzeń online'],
+    ['zwischen {0} und {1}', 'between {0} and {1}', 'tussen {0} en {1}', 'entre {0} et {1}', 'tra {0} e {1}', 'entre {0} y {1}', 'od {0} do {1}'],
+    ['letzte 24 Stunden', 'last 24 hours', 'laatste 24 uur', 'dernières 24 heures', 'ultime 24 ore', 'últimas 24 horas', 'ostatnie 24 godziny'],
+    ['{0} · seit {1}', '{0} · since {1}', '{0} · sinds {1}', '{0} · depuis {1}', '{0} · dal {1}', '{0} · desde {1}', '{0} · od {1}'],
+    ['ohne Dauergeräte', 'without always-on devices', 'zonder apparaten die altijd aan staan', 'hors appareils toujours allumés', 'senza dispositivi sempre accesi', 'sin los siempre conectados', 'bez urządzeń stale włączonych'],
+    ['Ereignisse', 'Events', 'Gebeurtenissen', 'Événements', 'Eventi', 'Eventos', 'Zdarzenia'],
+    ['Keine Ereignisse.', 'No events.', 'Geen gebeurtenissen.', 'Aucun événement.', 'Nessun evento.', 'Sin eventos.', 'Brak zdarzeń.'],
+    ['Gäste-WLAN QR-Code', 'Guest Wi-Fi QR code', 'QR-code gastnetwerk', 'QR code du Wi-Fi invité', 'Codice QR Wi-Fi ospiti', 'Código QR del wifi de invitados', 'Kod QR Wi-Fi dla gości'],
+    ['Internetzugang', 'Internet access', 'Internettoegang', 'Accès à Internet', 'Accesso a Internet', 'Acceso a Internet', 'Dostęp do internetu'],
+    ['Portfreigaben', 'Port forwarding', 'Poortvrijgaven', 'Partages de ports', 'Porte aperte', 'Puertos abiertos', 'Udostępnione porty'],
+    ['Rufumleitungen', 'Call diversions', 'Oproepomleidingen', 'Renvois d\'appel', 'Deviazioni di chiamata', 'Desvíos de llamada', 'Przekierowania połączeń'],
+    ['Anrufen', 'Call', 'Bellen', 'Appeler', 'Chiama', 'Llamar', 'Zadzwoń'],
+    ['Gäste-Passwort', 'Guest password', 'Gastwachtwoord', 'Mot de passe invité', 'Password ospiti', 'Contraseña de invitados', 'Hasło dla gości'],
+    ['Gilt für das Gäste-WLAN deiner FRITZ!Box', 'Applies to the guest Wi-Fi of your FRITZ!Box', 'Geldt voor het gastnetwerk van je FRITZ!Box', 'Pour le Wi-Fi invité de votre FRITZ!Box', 'Vale per il Wi-Fi ospiti del tuo FRITZ!Box', 'Para el wifi de invitados de tu FRITZ!Box', 'Dotyczy Wi-Fi dla gości w FRITZ!Box'],
+    ['<b>Passwort geändert.</b> {0}', '<b>Password changed.</b> {0}', '<b>Wachtwoord gewijzigd.</b> {0}', '<b>Mot de passe modifié.</b> {0}', '<b>Password modificata.</b> {0}', '<b>Contraseña cambiada.</b> {0}', '<b>Hasło zmienione.</b> {0}'],
+    ['Das neue Passwort steckt im QR-Code für Gäste. Er wird kurz danach aktualisiert.', 'The new password is in the QR code for guests, which updates shortly.', 'Het nieuwe wachtwoord zit in de QR-code voor gasten. Die wordt kort daarna bijgewerkt.', 'Le nouveau mot de passe se trouve dans le QR code invité, actualisé peu après.', 'La nuova password è nel codice QR per ospiti, che si aggiorna a breve.', 'La nueva contraseña está en el código QR para invitados, que se actualiza en breve.', 'Nowe hasło jest w kodzie QR dla gości, który wkrótce się odświeży.'],
+    ['Verbundene Gäste müssen es neu eingeben.', 'Connected guests have to enter it again.', 'Verbonden gasten moeten het opnieuw invoeren.', 'Les invités connectés devront le saisir à nouveau.', 'Gli ospiti connessi devono reinserirla.', 'Los invitados conectados tendrán que introducirla de nuevo.', 'Połączeni goście muszą wpisać je ponownie.'],
+    ['Neues Passwort, 8 bis 63 Zeichen', 'New password, 8 to 63 characters', 'Nieuw wachtwoord, 8 tot 63 tekens', 'Nouveau mot de passe, 8 à 63 caractères', 'Nuova password, da 8 a 63 caratteri', 'Nueva contraseña, de 8 a 63 caracteres', 'Nowe hasło, 8 do 63 znaków'],
+    ['Neues Gäste-Passwort', 'New guest password', 'Nieuw gastwachtwoord', 'Nouveau mot de passe invité', 'Nuova password ospiti', 'Nueva contraseña de invitados', 'Nowe hasło dla gości'],
+    ['Übernehmen', 'Apply', 'Overnemen', 'Appliquer', 'Applica', 'Aplicar', 'Zastosuj'],
+    ['Wirklich ändern?', 'Really change it?', 'Echt wijzigen?', 'Vraiment modifier ?', 'Modificare davvero?', '¿Cambiarla de verdad?', 'Na pewno zmienić?'],
+    ['Zufällig erzeugen', 'Generate randomly', 'Willekeurig genereren', 'Générer au hasard', 'Genera casualmente', 'Generar al azar', 'Wygeneruj losowe'],
+    ['Wirklich ersetzen?', 'Really replace it?', 'Echt vervangen?', 'Vraiment remplacer ?', 'Sostituire davvero?', '¿Sustituirla de verdad?', 'Na pewno zastąpić?'],
+    ['Das bisherige Passwort gilt danach nicht mehr.', 'The current password will no longer work afterwards.', 'Het huidige wachtwoord geldt daarna niet meer.', 'Le mot de passe actuel ne sera plus valable ensuite.', 'La password attuale non sarà più valida.', 'La contraseña actual dejará de ser válida.', 'Dotychczasowe hasło przestanie działać.'],
+    ['Rufnummer, auch intern', 'Phone number, internal ones too', 'Telefoonnummer, ook intern', 'Numéro, interne aussi', 'Numero, anche interno', 'Número, también interno', 'Numer, także wewnętrzny'],
+    ['Sekunden', 'Seconds', 'Seconden', 'Secondes', 'Secondi', 'Segundos', 'Sekundy'],
+    ['Nummer anrufen', 'Call a number', 'Nummer bellen', 'Appeler un numéro', 'Chiama un numero', 'Llamar a un número', 'Zadzwoń pod numer'],
+    ['Zum Beispiel ein eigenes Telefon klingeln lassen', 'For example to make one of your own phones ring', 'Bijvoorbeeld om een eigen telefoon te laten overgaan', 'Par exemple pour faire sonner un de vos téléphones', 'Ad esempio per far squillare un tuo telefono', 'Por ejemplo, para que suene uno de tus teléfonos', 'Na przykład, aby zadzwonił własny telefon'],
+    ['Wirklich anrufen?', 'Really call?', 'Echt bellen?', 'Vraiment appeler ?', 'Chiamare davvero?', '¿Llamar de verdad?', 'Na pewno zadzwonić?'],
+    ['Dafür muss in der FRITZ!Box die Wählhilfe eingeschaltet und ein Telefon dafür ausgewählt sein. Für Anrufe nach draußen können Kosten entstehen.', 'Click to dial must be enabled in the FRITZ!Box with a telephone selected for it. External calls may incur costs.', 'Daarvoor moet in de FRITZ!Box de kieshulp zijn ingeschakeld en een telefoon zijn gekozen. Externe gesprekken kunnen kosten veroorzaken.', 'L\'aide à la numérotation doit être activée dans la FRITZ!Box, avec un téléphone sélectionné. Les appels externes peuvent être payants.', 'Nel FRITZ!Box deve essere attivo l\'aiuto alla composizione con un telefono selezionato. Le chiamate esterne possono avere un costo.', 'La ayuda de marcación debe estar activada en la FRITZ!Box con un teléfono seleccionado. Las llamadas externas pueden tener coste.', 'W FRITZ!Box musi być włączona pomoc w wybieraniu numeru i wskazany telefon. Połączenia zewnętrzne mogą być płatne.'],
+    ['Das Passwort braucht 8 bis 63 Zeichen.', 'The password needs 8 to 63 characters.', 'Het wachtwoord moet 8 tot 63 tekens hebben.', 'Le mot de passe doit comporter 8 à 63 caractères.', 'La password deve avere da 8 a 63 caratteri.', 'La contraseña debe tener de 8 a 63 caracteres.', 'Hasło musi mieć od 8 do 63 znaków.'],
+    ['Bitte eine gültige Rufnummer eingeben.', 'Please enter a valid phone number.', 'Voer een geldig telefoonnummer in.', 'Saisissez un numéro valide.', 'Inserisci un numero valido.', 'Introduce un número válido.', 'Wpisz prawidłowy numer.'],
+    ['Bitte 1 bis 300 Sekunden eingeben.', 'Please enter 1 to 300 seconds.', 'Voer 1 tot 300 seconden in.', 'Saisissez 1 à 300 secondes.', 'Inserisci da 1 a 300 secondi.', 'Introduce de 1 a 300 segundos.', 'Wpisz od 1 do 300 sekund.'],
+    ['Funkstandard unbekannt', 'Unknown Wi-Fi standard', 'Wifi-standaard onbekend', 'Norme Wi-Fi inconnue', 'Standard Wi-Fi sconosciuto', 'Estándar wifi desconocido', 'Nieznany standard Wi-Fi'],
+    ['MAC-Filter {0}', 'MAC filter {0}', 'MAC-filter {0}', 'Filtre MAC {0}', 'Filtro MAC {0}', 'Filtro MAC {0}', 'Filtr MAC: {0}'],
+    ['aktiv', 'on', 'actief', 'activé', 'attivo', 'activado', 'włączony'],
+    ['aus', 'off', 'uit', 'désactivé', 'disattivato', 'desactivado', 'wyłączony'],
+    ['unbekannt', 'unknown', 'onbekend', 'inconnu', 'sconosciuto', 'desconocido', 'nieznany'],
+    ['Gerät suchen', 'Search device', 'Apparaat zoeken', 'Rechercher un appareil', 'Cerca dispositivo', 'Buscar dispositivo', 'Szukaj urządzenia'],
+    ['Gerät gesperrt', 'device blocked', 'apparaat geblokkeerd', 'appareil bloqué', 'dispositivo bloccato', 'dispositivo bloqueado', 'urządzenie zablokowane'],
+    ['Geräte gesperrt', 'devices blocked', 'apparaten geblokkeerd', 'appareils bloqués', 'dispositivi bloccati', 'dispositivos bloqueados', 'urządzenia zablokowane^urządzeń zablokowanych'],
+    ['niemand gesperrt', 'nobody blocked', 'niemand geblokkeerd', 'personne n\'est bloqué', 'nessuno bloccato', 'nadie bloqueado', 'nikt nie jest zablokowany'],
+    ['Anrufe an {0}', 'Calls to {0}', 'Oproepen naar {0}', 'Appels vers {0}', 'Chiamate a {0}', 'Llamadas a {0}', 'Połączenia na {0}'],
+    ['an {0}', 'to {0}', 'naar {0}', 'vers {0}', 'a {0}', 'a {0}', 'na {0}'],
+    ['Gäste-Passwort ändern', 'Change guest password', 'Gastwachtwoord wijzigen', 'Modifier le mot de passe invité', 'Cambia password ospiti', 'Cambiar contraseña de invitados', 'Zmień hasło dla gości'],
+    ['Telefon', 'Phone', 'Telefoon', 'Téléphone', 'Telefono', 'Teléfono', 'Telefon'],
+    ['Die FRITZ!Box ruft eine Nummer an und legt nach der gewählten Zeit auf.', 'The FRITZ!Box calls a number and hangs up after the chosen time.', 'De FRITZ!Box belt een nummer en hangt na de gekozen tijd op.', 'La FRITZ!Box appelle un numéro et raccroche après la durée choisie.', 'Il FRITZ!Box chiama un numero e riaggancia dopo il tempo scelto.', 'La FRITZ!Box llama a un número y cuelga tras el tiempo elegido.', 'FRITZ!Box dzwoni pod numer i rozłącza się po wybranym czasie.'],
+    ['QR-Code für Gäste', 'QR code for guests', 'QR-code voor gasten', 'QR code pour les invités', 'Codice QR per ospiti', 'Código QR para invitados', 'Kod QR dla gości'],
+    ['QR-Code für das Gäste-WLAN', 'QR code for the guest Wi-Fi', 'QR-code voor het gastnetwerk', 'QR code du Wi-Fi invité', 'Codice QR per il Wi-Fi ospiti', 'Código QR del wifi de invitados', 'Kod QR do Wi-Fi dla gości'],
+    ['Steuerung', 'Controls', 'Bediening', 'Commandes', 'Controlli', 'Controles', 'Sterowanie'],
+    ['Keine schaltbaren Entitäten gefunden.', 'No switchable entities found.', 'Geen schakelbare entiteiten gevonden.', 'Aucune entité commutable trouvée.', 'Nessuna entità commutabile trovata.', 'No hay entidades que se puedan activar.', 'Nie znaleziono przełączanych encji.'],
+    ['Box und Repeater', 'Box and repeaters', 'Box en repeaters', 'Box et répéteurs', 'Box e ripetitori', 'Box y repetidores', 'Box i repeatery'],
+    ['Update', 'update', 'update', 'mise à jour', 'aggiornamento', 'actualización', 'aktualizacja'],
+    ['Updates', 'updates', 'updates', 'mises à jour', 'aggiornamenti', 'actualizaciones', 'aktualizacje^aktualizacji'],
+    ['Aktuell', 'Up to date', 'Actueel', 'À jour', 'Aggiornato', 'Al día', 'Aktualne'],
+    ['{0} verfügbar', '{0} available', '{0} beschikbaar', '{0} disponible', '{0} disponibile', '{0} disponible', 'dostępna {0}'],
+    ['Läuft seit', 'Running for', 'Actief sinds', 'En marche depuis', 'Attivo da', 'En marcha desde hace', 'Działa od'],
+    ['Angebunden über', 'Linked via', 'Verbonden via', 'Relié via', 'Collegato tramite', 'Enlazado por', 'Połączony przez'],
+    ['WLAN-Kanäle', 'Wi-Fi channels', 'Wifi-kanalen', 'Canaux Wi-Fi', 'Canali Wi-Fi', 'Canales wifi', 'Kanały Wi-Fi'],
+    ['Update ansehen', 'View update', 'Update bekijken', 'Voir la mise à jour', 'Vedi aggiornamento', 'Ver actualización', 'Zobacz aktualizację'],
+    ['Neu starten', 'Restart', 'Herstarten', 'Redémarrer', 'Riavvia', 'Reiniciar', 'Uruchom ponownie'],
+    ['Jetzt neu starten?', 'Restart now?', 'Nu herstarten?', 'Redémarrer maintenant ?', 'Riavviare ora?', '¿Reiniciar ahora?', 'Uruchomić ponownie teraz?'],
+    ['Oberfläche', 'Web interface', 'Webinterface', 'Interface', 'Interfaccia', 'Interfaz', 'Interfejs'],
+    ['{0} von {1}', '{0} of {1}', '{0} van {1}', '{0} sur {1}', '{0} di {1}', '{0} de {1}', '{0} z {1}'],
+    ['Entitäten werden geprüft …', 'Checking entities …', 'Entiteiten controleren …', 'Vérification des entités …', 'Verifica delle entità …', 'Comprobando entidades …', 'Sprawdzanie encji …'],
+    ['Aufräumen können nur Benutzer mit Administratorrechten.', 'Only users with administrator rights can clean up.', 'Opruimen kan alleen met beheerdersrechten.', 'Seuls les administrateurs peuvent nettoyer.', 'Solo gli amministratori possono fare pulizia.', 'Solo los administradores pueden limpiar.', 'Porządki mogą robić tylko administratorzy.'],
+    ['deaktiviert', 'disabled', 'uitgeschakeld', 'désactivés', 'disattivati', 'desactivados', 'wyłączono'],
+    ['Entität', 'entity', 'entiteit', 'entité', 'entità', 'entidad', 'encja'],
+    ['Entitäten', 'entities', 'entiteiten', 'entités', 'entità', 'entidades', 'encje^encji'],
+    ['gelöscht', 'deleted', 'verwijderd', 'supprimés', 'eliminati', 'eliminados', 'usunięto'],
+    ['Sensor', 'sensor', 'sensor', 'capteur', 'sensore', 'sensor', 'czujnik'],
+    ['Sensoren', 'sensors', 'sensoren', 'capteurs', 'sensori', 'sensores', 'czujniki^czujników'],
+    ['eingeschaltet', 'switched on', 'ingeschakeld', 'activés', 'attivati', 'activados', 'włączono'],
+    ['<b>In Arbeit:</b> {0}', '<b>In progress:</b> {0}', '<b>Bezig:</b> {0}', '<b>En cours :</b> {0}', '<b>In corso:</b> {0}', '<b>En curso:</b> {0}', '<b>W toku:</b> {0}'],
+    ['{0} nicht: {1}', '{0} failed: {1}', '{0} niet: {1}', '{0} en échec : {1}', '{0} non riusciti: {1}', '{0} con error: {1}', 'nieudane: {0}. {1}'],
+    [' Home Assistant lädt die Integration in etwa 30 Sekunden neu.', ' Home Assistant reloads the integration in about 30 seconds.', ' Home Assistant herlaadt de integratie over ongeveer 30 seconden.', ' Home Assistant recharge l\'intégration dans environ 30 secondes.', ' Home Assistant ricarica l\'integrazione tra circa 30 secondi.', ' Home Assistant recarga la integración en unos 30 segundos.', ' Home Assistant przeładuje integrację za około 30 sekund.'],
+    ['Lange nicht gesehen', 'Not seen for a long time', 'Lang niet gezien', 'Pas vus depuis longtemps', 'Non visti da tempo', 'Sin verse desde hace tiempo', 'Dawno niewidziane'],
+    ['90 Tage', '90 days', '90 dagen', '90 jours', '90 giorni', '90 días', '90 dni'],
+    ['kein Kontakt in den aufgezeichneten {0}', 'no contact in the recorded {0}', 'geen contact in de vastgelegde {0}', 'aucun contact sur les {0} enregistrés', 'nessun contatto nei {0} registrati', 'sin contacto en los {0} registrados', 'brak kontaktu w zapisanym okresie ({0})'],
+    ['Tagen', 'days', 'dagen', 'jours', 'giorni', 'días', 'dni'],
+    ['{0} deaktivieren', 'Disable {0}', '{0} uitschakelen', 'Désactiver {0}', 'Disattiva {0}', 'Desactivar {0}', 'Wyłącz {0}'],
+    ['Deaktivieren', 'Disable', 'Uitschakelen', 'Désactiver', 'Disattiva', 'Desactivar', 'Wyłącz'],
+    ['{0} wirklich deaktivieren?', 'Really disable {0}?', '{0} echt uitschakelen?', 'Vraiment désactiver {0} ?', 'Disattivare davvero {0}?', '¿Desactivar de verdad {0}?', 'Na pewno wyłączyć {0}?'],
+    ['Keine auswählen', 'Select none', 'Niets selecteren', 'Ne rien sélectionner', 'Deseleziona tutti', 'No seleccionar ninguno', 'Odznacz wszystkie'],
+    ['Alle auswählen', 'Select all', 'Alles selecteren', 'Tout sélectionner', 'Seleziona tutti', 'Seleccionar todos', 'Zaznacz wszystkie'],
+    ['Kein Gerät ist so lange offline.', 'No device has been offline that long.', 'Geen apparaat is zo lang offline.', 'Aucun appareil n\'est hors ligne depuis si longtemps.', 'Nessun dispositivo è offline da così tanto.', 'Ningún dispositivo lleva tanto tiempo desconectado.', 'Żadne urządzenie nie jest offline tak długo.'],
+    ['<b>Deaktivieren lässt sich rückgängig machen.</b> Das Gerät und seine Entitäten verschwinden aus Home Assistant. Endgültig löschst du es in der FRITZ!Box unter Heimnetz → Netzwerk. Home Assistant entfernt es danach von selbst.', '<b>Disabling can be undone.</b> The device and its entities disappear from Home Assistant. To delete it for good, remove it in the FRITZ!Box under Home Network → Network. Home Assistant then removes it by itself.', '<b>Uitschakelen kan ongedaan worden gemaakt.</b> Het apparaat en zijn entiteiten verdwijnen uit Home Assistant. Definitief verwijderen doe je in de FRITZ!Box onder Thuisnetwerk → Netwerk. Home Assistant verwijdert het daarna vanzelf.', '<b>La désactivation est réversible.</b> L\'appareil et ses entités disparaissent de Home Assistant. Pour le supprimer définitivement, retirez-le dans la FRITZ!Box sous Réseau domestique → Réseau. Home Assistant le supprime ensuite de lui-même.', '<b>La disattivazione è reversibile.</b> Il dispositivo e le sue entità spariscono da Home Assistant. Per eliminarlo del tutto, rimuovilo nel FRITZ!Box in Rete domestica → Rete. Home Assistant lo rimuove poi da solo.', '<b>Desactivar se puede deshacer.</b> El dispositivo y sus entidades desaparecen de Home Assistant. Para borrarlo del todo, elimínalo en la FRITZ!Box en Red doméstica → Red. Home Assistant lo quita después por sí solo.', '<b>Wyłączenie można cofnąć.</b> Urządzenie i jego encje znikają z Home Assistant. Na stałe usuniesz je w FRITZ!Box w menu Sieć domowa → Sieć. Home Assistant usunie je potem samodzielnie.'],
+    ['FRITZ!Box öffnen', 'Open FRITZ!Box', 'FRITZ!Box openen', 'Ouvrir la FRITZ!Box', 'Apri FRITZ!Box', 'Abrir la FRITZ!Box', 'Otwórz FRITZ!Box'],
+    ['Verwaiste Entitäten', 'Orphaned entities', 'Verweesde entiteiten', 'Entités orphelines', 'Entità orfane', 'Entidades huérfanas', 'Osierocone encje'],
+    ['Keine gefunden.', 'None found.', 'Niets gevonden.', 'Aucune trouvée.', 'Nessuna trovata.', 'No se ha encontrado ninguna.', 'Nie znaleziono.'],
+    ['{0} gerade ohne Daten. Das sieht nach einer Störung der Integration aus, deshalb ist Löschen gesperrt.', '{0} currently without data. This looks like a problem with the integration, so deleting is locked.', '{0} op dit moment zonder gegevens. Dat lijkt op een storing van de integratie, daarom is verwijderen geblokkeerd.', '{0} actuellement sans données. Cela ressemble à un problème de l\'intégration : la suppression est donc bloquée.', '{0} al momento senza dati. Sembra un problema dell\'integrazione, quindi l\'eliminazione è bloccata.', '{0} ahora sin datos. Parece un fallo de la integración, por eso está bloqueado el borrado.', '{0} obecnie bez danych. Wygląda to na problem z integracją, dlatego usuwanie jest zablokowane.'],
+    ['Entität ist', 'entity is', 'entiteit is', 'entité est', 'entità è', 'entidad está', 'encja jest'],
+    ['Entitäten sind', 'entities are', 'entiteiten zijn', 'entités sont', 'entità sono', 'entidades están', 'encje są^encji jest'],
+    ['Die Integration liefert sie nicht mehr. Einstellungen dieser Entitäten gehen beim Löschen verloren.', 'The integration no longer provides them. Settings of these entities are lost when you delete them.', 'De integratie levert ze niet meer. Instellingen van deze entiteiten gaan bij het verwijderen verloren.', 'L\'intégration ne les fournit plus. Leurs réglages sont perdus à la suppression.', 'L\'integrazione non le fornisce più. Eliminandole si perdono le loro impostazioni.', 'La integración ya no las ofrece. Al borrarlas se pierden sus ajustes.', 'Integracja już ich nie dostarcza. Po usunięciu ich ustawienia przepadną.'],
+    ['und {0} weitere', 'and {0} more', 'en {0} meer', 'et {0} autres', 'e altri {0}', 'y {0} más', 'i {0} więcej'],
+    ['{0} löschen', 'Delete {0}', '{0} verwijderen', 'Supprimer {0}', 'Elimina {0}', 'Borrar {0}', 'Usuń {0}'],
+    ['Endgültig löschen?', 'Delete permanently?', 'Definitief verwijderen?', 'Supprimer définitivement ?', 'Eliminare definitivamente?', '¿Borrar definitivamente?', 'Usunąć na stałe?'],
+    ['Sensoren für die Analyse', 'Sensors for the analysis', 'Sensoren voor de analyse', 'Capteurs pour l\'analyse', 'Sensori per l\'analisi', 'Sensores para el análisis', 'Czujniki do analizy'],
+    ['Signalstärke, Linkrate und Leitungswerte sind ab Werk ausgeschaltet. Ohne sie kann die Analyse nur Aussetzer bewerten. Mehr Sensoren bedeuten auch mehr Daten in der Datenbank.', 'Signal strength, link rate and line values are switched off by default. Without them the analysis can only rate dropouts. More sensors also mean more data in the database.', 'Signaalsterkte, linksnelheid en lijnwaarden zijn standaard uitgeschakeld. Zonder deze kan de analyse alleen onderbrekingen beoordelen. Meer sensoren betekenen ook meer gegevens in de database.', 'L\'intensité du signal, le débit de liaison et les valeurs de ligne sont désactivés par défaut. Sans eux, l\'analyse ne peut évaluer que les coupures. Plus de capteurs signifie aussi plus de données dans la base.', 'Intensità del segnale, velocità di collegamento e valori di linea sono disattivati di default. Senza, l\'analisi può valutare solo le interruzioni. Più sensori significano anche più dati nel database.', 'La intensidad de señal, la velocidad de enlace y los valores de línea están desactivados de fábrica. Sin ellos, el análisis solo puede valorar los cortes. Más sensores también implican más datos en la base de datos.', 'Siła sygnału, prędkość łącza i parametry linii są domyślnie wyłączone. Bez nich analiza ocenia tylko przerwy. Więcej czujników to także więcej danych w bazie.'],
+    ['{0} einschalten', 'Switch on {0}', '{0} inschakelen', 'Activer {0}', 'Attiva {0}', 'Activar {0}', 'Włącz {0}'],
+    ['{0} jetzt einschalten?', 'Switch on {0} now?', '{0} nu inschakelen?', 'Activer {0} maintenant ?', 'Attivare {0} ora?', '¿Activar {0} ahora?', 'Włączyć teraz {0}?'],
+    ['Deaktivierte Geräte', 'Disabled devices', 'Uitgeschakelde apparaten', 'Appareils désactivés', 'Dispositivi disattivati', 'Dispositivos desactivados', 'Wyłączone urządzenia'],
+    ['Zurückholen', 'Bring back', 'Terughalen', 'Rétablir', 'Ripristina', 'Recuperar', 'Przywróć'],
+    ['Geräteverwaltung', 'Device management', 'Apparaatbeheer', 'Gestion des appareils', 'Gestione dispositivi', 'Gestión de dispositivos', 'Zarządzanie urządzeniami'],
+    ['Zuletzt vor {0}', 'Last seen {0} ago', 'Laatst {0} geleden', 'Vu il y a {0}', 'Visto {0} fa', 'Visto hace {0}', 'Ostatnio {0} temu'],
+    ['Namen ohne Aussage oder neu im Netz. Tippe ein Gerät an, um Hersteller, Zeiten und Zugangspunkte zu sehen. Benennst du es um oder markierst es als bekannt, verschwindet es hier.', 'Names that say nothing, or new on the network. Tap a device to see its manufacturer, times and access points. Rename it or mark it as known and it disappears from here.', 'Nietszeggende namen of nieuw in het netwerk. Tik op een apparaat om fabrikant, tijden en toegangspunten te zien. Hernoem het of markeer het als bekend, dan verdwijnt het hier.', 'Noms sans signification ou nouveaux sur le réseau. Touchez un appareil pour voir le fabricant, les horaires et les points d\'accès. Renommez-le ou marquez-le comme connu et il disparaît d\'ici.', 'Nomi poco chiari o nuovi in rete. Tocca un dispositivo per vedere produttore, orari e punti di accesso. Rinominalo o segnalo come conosciuto e sparirà da qui.', 'Nombres poco claros o nuevos en la red. Toca un dispositivo para ver fabricante, horas y puntos de acceso. Cámbiale el nombre o márcalo como conocido y desaparecerá de aquí.', 'Nic niemówiące nazwy lub nowe w sieci. Dotknij urządzenia, aby zobaczyć producenta, czasy i punkty dostępowe. Zmień nazwę lub oznacz jako znane, a zniknie stąd.'],
+    ['Alle Geräte sind zugeordnet', 'All devices are assigned', 'Alle apparaten zijn toegewezen', 'Tous les appareils sont identifiés', 'Tutti i dispositivi sono assegnati', 'Todos los dispositivos están identificados', 'Wszystkie urządzenia są przypisane'],
+    ['Neue oder namenlose Geräte tauchen hier automatisch auf.', 'New or nameless devices show up here automatically.', 'Nieuwe of naamloze apparaten verschijnen hier vanzelf.', 'Les appareils nouveaux ou sans nom apparaissent ici automatiquement.', 'I dispositivi nuovi o senza nome appaiono qui automaticamente.', 'Los dispositivos nuevos o sin nombre aparecen aquí automáticamente.', 'Nowe lub nienazwane urządzenia pojawiają się tu automatycznie.'],
+    ['Name, Hersteller, IP oder MAC', 'Name, manufacturer, IP or MAC', 'Naam, fabrikant, IP of MAC', 'Nom, fabricant, IP ou MAC', 'Nome, produttore, IP o MAC', 'Nombre, fabricante, IP o MAC', 'Nazwa, producent, IP lub MAC'],
+    ['Name', 'Name', 'Naam', 'Nom', 'Nome', 'Nombre', 'Nazwa'],
+    ['Zuletzt', 'Last seen', 'Laatst', 'Récents', 'Recenti', 'Recientes', 'Ostatnio'],
+    ['Kein Gerät passt zur Suche.', 'No device matches the search.', 'Geen apparaat past bij de zoekopdracht.', 'Aucun appareil ne correspond à la recherche.', 'Nessun dispositivo corrisponde alla ricerca.', 'Ningún dispositivo coincide con la búsqueda.', 'Żadne urządzenie nie pasuje do wyszukiwania.'],
+    ['{0} im Netz, {1} noch unklar', '{0} on the network, {1} still unclear', '{0} in het netwerk, {1} nog onduidelijk', '{0} sur le réseau, {1} encore à identifier', '{0} in rete, {1} ancora da chiarire', '{0} en la red, {1} aún sin identificar', '{0} w sieci, do wyjaśnienia: {1}'],
+    ['Unklar', 'Unclear', 'Onduidelijk', 'À identifier', 'Da chiarire', 'Sin identificar', 'Niejasne'],
+    ['Aufräumen', 'Clean up', 'Opruimen', 'Nettoyer', 'Pulizia', 'Limpiar', 'Porządki'],
+    ['Fest vergeben', 'Permanently assigned', 'Vast toegewezen', 'Attribuée en permanence', 'Assegnato in modo fisso', 'Asignada de forma fija', 'Przydzielony na stałe'],
+    ['Reserviert', 'Reserved', 'Gereserveerd', 'Réservée', 'Riservato', 'Reservada', 'Zarezerwowany'],
+    ['Ändert nur die Anzeige, nicht die FRITZ!Box', 'Only changes the display, not the FRITZ!Box', 'Wijzigt alleen de weergave, niet de FRITZ!Box', 'Modifie seulement l\'affichage, pas la FRITZ!Box', 'Cambia solo la visualizzazione, non il FRITZ!Box', 'Solo cambia la vista, no la FRITZ!Box', 'Zmienia tylko widok, nie FRITZ!Box'],
+    ['Der Bereich ist im Editor dieser Karte festgelegt. Lösche ihn dort, um ihn hier zu ändern.', 'The range is set in this card\'s editor. Clear it there to change it here.', 'Het bereik is in de editor van deze kaart vastgelegd. Wis het daar om het hier te wijzigen.', 'La plage est définie dans l\'éditeur de cette carte. Effacez-la là-bas pour la modifier ici.', 'L\'intervallo è impostato nell\'editor di questa scheda. Cancellalo lì per modificarlo qui.', 'El rango está fijado en el editor de esta tarjeta. Bórralo allí para cambiarlo aquí.', 'Zakres ustawiono w edytorze tej karty. Usuń go tam, aby zmienić go tutaj.'],
+    ['Von (letzte Zahl)', 'From (last number)', 'Van (laatste getal)', 'De (dernier nombre)', 'Da (ultimo numero)', 'Desde (último número)', 'Od (ostatnia liczba)'],
+    ['Bis (letzte Zahl)', 'To (last number)', 'Tot (laatste getal)', 'À (dernier nombre)', 'A (ultimo numero)', 'Hasta (último número)', 'Do (ostatnia liczba)'],
+    ['Speichern', 'Save', 'Opslaan', 'Enregistrer', 'Salva', 'Guardar', 'Zapisz'],
+    ['Den echten Bereich zeigt die FRITZ!Box unter Heimnetz → Netzwerk → Netzwerkeinstellungen in den erweiterten Einstellungen bei IPv4.', 'The FRITZ!Box shows the actual range under Home Network → Network → Network Settings, in the additional settings for IPv4.', 'Het echte bereik staat in de FRITZ!Box onder Thuisnetwerk → Netwerk → Netwerkinstellingen, bij de uitgebreide instellingen voor IPv4.', 'La FRITZ!Box indique la plage réelle sous Réseau domestique → Réseau → Paramètres réseau, dans les paramètres avancés IPv4.', 'Il FRITZ!Box mostra l\'intervallo reale in Rete domestica → Rete → Impostazioni di rete, nelle impostazioni avanzate IPv4.', 'La FRITZ!Box muestra el rango real en Red doméstica → Red → Configuración de red, en los ajustes avanzados de IPv4.', 'Rzeczywisty zakres pokazuje FRITZ!Box w menu Sieć domowa → Sieć → Ustawienia sieciowe, w zaawansowanych ustawieniach IPv4.'],
+    ['192.168.178.50 Drucker Büro&#10;.51 Kamera Garage', '192.168.178.50 Office printer&#10;.51 Garage camera', '192.168.178.50 Printer kantoor&#10;.51 Camera garage', '192.168.178.50 Imprimante bureau&#10;.51 Caméra garage', '192.168.178.50 Stampante ufficio&#10;.51 Telecamera garage', '192.168.178.50 Impresora oficina&#10;.51 Cámara garaje', '192.168.178.50 Drukarka biuro&#10;.51 Kamera garaż'],
+    ['Adressen und Namen', 'Addresses and names', 'Adressen en namen', 'Adresses et noms', 'Indirizzi e nomi', 'Direcciones y nombres', 'Adresy i nazwy'],
+    ['Feste IPs eintragen', 'Enter static IPs', 'Vaste IP\'s invoeren', 'Saisir des IP fixes', 'Inserisci IP fissi', 'Introducir IP fijas', 'Wpisz stałe IP'],
+    ['Eine Adresse pro Zeile', 'One address per line', 'Eén adres per regel', 'Une adresse par ligne', 'Un indirizzo per riga', 'Una dirección por línea', 'Jeden adres w wierszu'],
+    ['Du kannst die Liste aus der FRITZ!Box unter Heimnetz → Netzwerk kopieren und hier einfügen. MAC-Adressen werden dabei übersprungen. Kontrolliere danach die Namen.', 'You can copy the list from the FRITZ!Box under Home Network → Network and paste it here. MAC addresses are skipped. Check the names afterwards.', 'Je kunt de lijst uit de FRITZ!Box onder Thuisnetwerk → Netwerk kopiëren en hier plakken. MAC-adressen worden overgeslagen. Controleer daarna de namen.', 'Vous pouvez copier la liste de la FRITZ!Box sous Réseau domestique → Réseau et la coller ici. Les adresses MAC sont ignorées. Vérifiez ensuite les noms.', 'Puoi copiare l\'elenco dal FRITZ!Box in Rete domestica → Rete e incollarlo qui. Gli indirizzi MAC vengono saltati. Poi controlla i nomi.', 'Puedes copiar la lista de la FRITZ!Box en Red doméstica → Red y pegarla aquí. Las direcciones MAC se omiten. Revisa después los nombres.', 'Możesz skopiować listę z FRITZ!Box z menu Sieć domowa → Sieć i wkleić ją tutaj. Adresy MAC są pomijane. Potem sprawdź nazwy.'],
+    ['FRITZ!Box oder Repeater', 'FRITZ!Box or repeater', 'FRITZ!Box of repeater', 'FRITZ!Box ou répéteur', 'FRITZ!Box o ripetitore', 'FRITZ!Box o repetidor', 'FRITZ!Box lub repeater'],
+    ['von dir eingetragen', 'entered by you', 'door jou ingevoerd', 'saisi par vous', 'inserito da te', 'introducida por ti', 'wpisane przez ciebie'],
+    ['in Home Assistant deaktiviert, letzte bekannte Adresse', 'disabled in Home Assistant, last known address', 'uitgeschakeld in Home Assistant, laatst bekende adres', 'désactivé dans Home Assistant, dernière adresse connue', 'disattivato in Home Assistant, ultimo indirizzo noto', 'desactivado en Home Assistant, última dirección conocida', 'wyłączone w Home Assistant, ostatni znany adres'],
+    ['offline, letzte bekannte Adresse', 'offline, last known address', 'offline, laatst bekende adres', 'hors ligne, dernière adresse connue', 'offline, ultimo indirizzo noto', 'desconectado, última dirección conocida', 'offline, ostatni znany adres'],
+    ['Eintrag entfernen', 'Remove entry', 'Vermelding verwijderen', 'Supprimer l\'entrée', 'Rimuovi voce', 'Quitar entrada', 'Usuń wpis'],
+    ['{0} Ist sie in der FRITZ!Box schon fest vergeben, trage sie hier ein.', '{0} If it is already permanently assigned in the FRITZ!Box, enter it here.', '{0} Is het in de FRITZ!Box al vast toegewezen, voer het dan hier in.', '{0} Si elle est déjà attribuée en permanence dans la FRITZ!Box, saisissez-la ici.', '{0} Se nel FRITZ!Box è già assegnato in modo fisso, inseriscilo qui.', '{0} Si ya está asignada de forma fija en la FRITZ!Box, introdúcela aquí.', '{0} Jeśli w FRITZ!Box jest już przydzielony na stałe, wpisz go tutaj.'],
+    ['Gerätename', 'Device name', 'Apparaatnaam', 'Nom de l\'appareil', 'Nome del dispositivo', 'Nombre del dispositivo', 'Nazwa urządzenia'],
+    ['Als vergeben eintragen', 'Enter as assigned', 'Als toegewezen invoeren', 'Marquer comme attribuée', 'Inserisci come assegnato', 'Marcar como asignada', 'Wpisz jako przydzielony'],
+    ['frei', 'free', 'vrij', 'libre', 'libero', 'libre', 'wolny'],
+    ['frei, außerhalb des DHCP-Bereichs', 'free, outside the DHCP range', 'vrij, buiten het DHCP-bereik', 'libre, hors de la plage DHCP', 'libero, fuori dall\'intervallo DHCP', 'libre, fuera del rango DHCP', 'wolny, poza zakresem DHCP'],
+    ['Die FRITZ!Box kann diese Adresse jederzeit automatisch vergeben.', 'The FRITZ!Box can assign this address automatically at any time.', 'De FRITZ!Box kan dit adres op elk moment automatisch toewijzen.', 'La FRITZ!Box peut attribuer cette adresse automatiquement à tout moment.', 'Il FRITZ!Box può assegnare questo indirizzo automaticamente in qualsiasi momento.', 'La FRITZ!Box puede asignar esta dirección automáticamente en cualquier momento.', 'FRITZ!Box może w każdej chwili przydzielić ten adres automatycznie.'],
+    ['Kein bekanntes Gerät nutzt diese Adresse.', 'No known device uses this address.', 'Geen bekend apparaat gebruikt dit adres.', 'Aucun appareil connu n\'utilise cette adresse.', 'Nessun dispositivo noto usa questo indirizzo.', 'Ningún dispositivo conocido usa esta dirección.', 'Żadne znane urządzenie nie używa tego adresu.'],
+    ['Oder einem Gerät zuordnen', 'Or assign it to a device', 'Of aan een apparaat toewijzen', 'Ou l\'associer à un appareil', 'Oppure assegnalo a un dispositivo', 'O asígnala a un dispositivo', 'Albo przypisz do urządzenia'],
+    ['Diese Geräte kennt die FRITZ!Box, meldet aber keine Adresse.', 'The FRITZ!Box knows these devices but reports no address.', 'De FRITZ!Box kent deze apparaten, maar meldt geen adres.', 'La FRITZ!Box connaît ces appareils mais n\'indique pas d\'adresse.', 'Il FRITZ!Box conosce questi dispositivi ma non comunica un indirizzo.', 'La FRITZ!Box conoce estos dispositivos, pero no indica su dirección.', 'FRITZ!Box zna te urządzenia, ale nie podaje adresu.'],
+    [', offline', ', offline', ', offline', ', hors ligne', ', offline', ', desconectado', ', offline'],
+    ['letzte bekannte Adresse', 'last known address', 'laatst bekende adres', 'dernière adresse connue', 'ultimo indirizzo noto', 'última dirección conocida', 'ostatni znany adres'],
+    ['feste IP, ', 'static IP, ', 'vast IP, ', 'IP fixe, ', 'IP fisso, ', 'IP fija, ', 'stały IP, '],
+    [', zuletzt vor {0}', ', last seen {0} ago', ', laatst {0} geleden', ', vu il y a {0}', ', visto {0} fa', ', visto hace {0}', ', ostatnio {0} temu'],
+    ['feste IP', 'static IP', 'vast IP', 'IP fixe', 'IP fisso', 'IP fija', 'stały IP'],
+    ['dynamisch', 'dynamic', 'dynamisch', 'dynamique', 'dinamico', 'dinámica', 'dynamiczny'],
+    ['Doppelt vergeben, auch', 'Assigned twice, also', 'Dubbel toegewezen, ook', 'Attribuée deux fois, aussi', 'Assegnato due volte, anche', 'Asignada dos veces, también', 'Przydzielony podwójnie, także'],
+    ['auch eingetragen', 'also listed', 'ook vermeld', 'également inscrits', 'presente anche', 'también figura', 'wpisane także'],
+    ['{0}: feste IP', '{0}: static IP', '{0}: vast IP', '{0} : IP fixe', '{0}: IP fisso', '{0}: IP fija', '{0}: stały IP'],
+    ['Markierung „Feste IP“ entfernen', 'Remove “Static IP” mark', 'Markering "Vast IP" verwijderen', 'Retirer le marquage « IP fixe »', 'Rimuovi contrassegno "IP fisso"', 'Quitar la marca «IP fija»', 'Usuń oznaczenie „Stały IP”'],
+    ['{0} · {1} frei', '{0} · {1} free', '{0} · {1} vrij', '{0} · {1} libres', '{0} · {1} liberi', '{0} · {1} libres', '{0} · wolne: {1}'],
+    ['{0} bis {1}', '{0} to {1}', '{0} tot {1}', '{0} à {1}', '{0} a {1}', '{0} a {1}', '{0} do {1}'],
+    ['{0} von {1} frei', '{0} of {1} free', '{0} van {1} vrij', '{0} sur {1} libres', '{0} su {1} liberi', '{0} de {1} libres', 'wolne {0} z {1}'],
+    ['Vor dem DHCP-Bereich', 'Before the DHCP range', 'Vóór het DHCP-bereik', 'Avant la plage DHCP', 'Prima dell\'intervallo DHCP', 'Antes del rango DHCP', 'Przed zakresem DHCP'],
+    ['DHCP-Bereich {0} bis {1}', 'DHCP range {0} to {1}', 'DHCP-bereik {0} tot {1}', 'Plage DHCP {0} à {1}', 'Intervallo DHCP da {0} a {1}', 'Rango DHCP {0} a {1}', 'Zakres DHCP {0} do {1}'],
+    ['Nach dem DHCP-Bereich', 'After the DHCP range', 'Na het DHCP-bereik', 'Après la plage DHCP', 'Dopo l\'intervallo DHCP', 'Después del rango DHCP', 'Za zakresem DHCP'],
+    ['Alle Adressen', 'All addresses', 'Alle adressen', 'Toutes les adresses', 'Tutti gli indirizzi', 'Todas las direcciones', 'Wszystkie adresy'],
+    ['Belegungsplan', 'Address map', 'Adressenoverzicht', 'Plan d\'adressage', 'Mappa degli indirizzi', 'Mapa de direcciones', 'Mapa adresów'],
+    ['DHCP-Bereich ändern', 'Change DHCP range', 'DHCP-bereik wijzigen', 'Modifier la plage DHCP', 'Modifica intervallo DHCP', 'Cambiar rango DHCP', 'Zmień zakres DHCP'],
+    ['Tippe auf eine Adresse, um das Gerät zu sehen oder sie als vergeben einzutragen.', 'Tap an address to see the device or to enter it as assigned.', 'Tik op een adres om het apparaat te zien of het als toegewezen in te voeren.', 'Touchez une adresse pour voir l\'appareil ou la marquer comme attribuée.', 'Tocca un indirizzo per vedere il dispositivo o segnarlo come assegnato.', 'Toca una dirección para ver el dispositivo o marcarla como asignada.', 'Dotknij adresu, aby zobaczyć urządzenie lub wpisać go jako przydzielony.'],
+    ['Belegung im Einzelnen', 'Addresses in detail', 'Adressen in detail', 'Adresses en détail', 'Indirizzi in dettaglio', 'Direcciones en detalle', 'Adresy szczegółowo'],
+    ['Name, IP, MAC oder Hersteller', 'Name, IP, MAC or manufacturer', 'Naam, IP, MAC of fabrikant', 'Nom, IP, MAC ou fabricant', 'Nome, IP, MAC o produttore', 'Nombre, IP, MAC o fabricante', 'Nazwa, IP, MAC lub producent'],
+    ['IP-Adressen durchsuchen', 'Search IP addresses', 'IP-adressen doorzoeken', 'Rechercher des adresses IP', 'Cerca indirizzi IP', 'Buscar direcciones IP', 'Szukaj adresów IP'],
+    ['Netz {0}.0', 'Network {0}.0', 'Netwerk {0}.0', 'Réseau {0}.0', 'Rete {0}.0', 'Red {0}.0', 'Sieć {0}.0'],
+    ['Vergeben', 'Assigned', 'Toegewezen', 'Attribuées', 'Assegnati', 'Asignadas', 'Przydzielone'],
+    ['{0} online, {1} offline', '{0} online, {1} offline', '{0} online, {1} offline', '{0} en ligne, {1} hors ligne', '{0} online, {1} offline', '{0} conectadas, {1} desconectadas', '{0} online, {1} offline'],
+    ['{0} Adressen', '{0} addresses', '{0} adressen', '{0} adresses', '{0} indirizzi', '{0} direcciones', 'Adresy: {0}'],
+    ['Werkseinstellung angenommen', 'Factory setting assumed', 'Fabrieksinstelling aangenomen', 'Réglage d\'usine supposé', 'Impostazione di fabbrica presunta', 'Se supone el ajuste de fábrica', 'Przyjęto ustawienie fabryczne'],
+    ['Frei im DHCP-Bereich', 'Free in the DHCP range', 'Vrij in het DHCP-bereik', 'Libres dans la plage DHCP', 'Liberi nell\'intervallo DHCP', 'Libres en el rango DHCP', 'Wolne w zakresie DHCP'],
+    ['{0} % belegt', '{0} % used', '{0} % bezet', '{0} % occupés', '{0} % occupato', '{0} % ocupado', '{0} % zajęte'],
+    ['Frei für feste IPs', 'Free for static IPs', 'Vrij voor vaste IP\'s', 'Libres pour des IP fixes', 'Liberi per IP fissi', 'Libres para IP fijas', 'Wolne dla stałych IP'],
+    ['nächste freie: {0}.{1}', 'next free: {0}.{1}', 'volgende vrije: {0}.{1}', 'prochaine libre : {0}.{1}', 'prossimo libero: {0}.{1}', 'siguiente libre: {0}.{1}', 'następny wolny: {0}.{1}'],
+    ['außerhalb des DHCP-Bereichs', 'outside the DHCP range', 'buiten het DHCP-bereik', 'hors de la plage DHCP', 'fuori dall\'intervallo DHCP', 'fuera del rango DHCP', 'poza zakresem DHCP'],
+    ['Frei', 'Free', 'Vrij', 'Libres', 'Liberi', 'Libres', 'Wolne'],
+    ['{0} ohne gemeldete IP', '{0} without a reported IP', '{0} zonder gemeld IP', '{0} sans IP signalée', '{0} senza IP comunicato', '{0} sin IP comunicada', '{0} bez podanego IP'],
+    ['{0}{1}. {2} unten fälschlich als frei erscheinen. Tippe auf die passende Adresse und ordne das Gerät zu.', '{0}{1}. {2} wrongly appear as free below. Tap the right address and assign the device.', '{0}{1}. {2} hieronder ten onrechte als vrij verschijnen. Tik op het juiste adres en wijs het apparaat toe.', '{0}{1}. {2} apparaître à tort comme libres ci-dessous. Touchez la bonne adresse et associez l\'appareil.', '{0}{1}. {2} apparire per errore come liberi qui sotto. Tocca l\'indirizzo giusto e assegna il dispositivo.', '{0}{1}. {2} aparecer abajo como libres por error. Toca la dirección correcta y asigna el dispositivo.', '{0}{1}. {2} poniżej błędnie wyglądać na wolne. Dotknij właściwego adresu i przypisz urządzenie.'],
+    ['Die Adresse kann', 'The address may', 'Het adres kan', 'L\'adresse peut', 'L\'indirizzo può', 'La dirección puede', 'Adres może'],
+    ['Die Adressen können', 'The addresses may', 'De adressen kunnen', 'Les adresses peuvent', 'Gli indirizzi possono', 'Las direcciones pueden', 'Adresy mogą'],
+    ['{0}.{1} ist doppelt vergeben', '{0}.{1} is assigned twice', '{0}.{1} is dubbel toegewezen', '{0}.{1} est attribuée deux fois', '{0}.{1} è assegnato due volte', '{0}.{1} está asignada dos veces', '{0}.{1} przydzielono podwójnie'],
+    ['{0} nutzen dieselbe Adresse. Gib einem der Geräte eine andere.', '{0} use the same address. Give one of the devices a different one.', '{0} gebruiken hetzelfde adres. Geef een van de apparaten een ander.', '{0} utilisent la même adresse. Donnez-en une autre à l\'un des appareils.', '{0} usano lo stesso indirizzo. Assegnane un altro a uno dei dispositivi.', '{0} usan la misma dirección. Asigna otra a uno de los dispositivos.', '{0} używają tego samego adresu. Nadaj jednemu z urządzeń inny.'],
+    ['Der DHCP-Bereich ist zu {0} % belegt', 'The DHCP range is {0} % full', 'Het DHCP-bereik is voor {0} % bezet', 'La plage DHCP est occupée à {0} %', 'L\'intervallo DHCP è occupato al {0} %', 'El rango DHCP está ocupado al {0} %', 'Zakres DHCP jest zajęty w {0} %'],
+    ['Neue Geräte bekommen bald keine Adresse mehr. Vergrößere den Bereich oder räume alte Geräte auf.', 'New devices will soon get no address. Enlarge the range or clean up old devices.', 'Nieuwe apparaten krijgen binnenkort geen adres meer. Vergroot het bereik of ruim oude apparaten op.', 'Les nouveaux appareils n\'obtiendront bientôt plus d\'adresse. Agrandissez la plage ou nettoyez les anciens appareils.', 'Presto i nuovi dispositivi non riceveranno più un indirizzo. Amplia l\'intervallo o elimina i vecchi dispositivi.', 'Pronto los dispositivos nuevos no recibirán dirección. Amplía el rango o limpia los dispositivos antiguos.', 'Nowe urządzenia wkrótce nie dostaną adresu. Powiększ zakres lub usuń stare urządzenia.'],
+    ['fest', 'static', 'vast', 'fixe', 'fisso', 'fija', 'stały'],
+    ['Fest', 'Static', 'Vast', 'Fixes', 'Fissi', 'Fijas', 'Stałe'],
+    ['Dynamisch', 'Dynamic', 'Dynamisch', 'Dynamiques', 'Dinamici', 'Dinámicas', 'Dynamiczne'],
+    ['Keine Adresse passt zu dieser Auswahl.', 'No address matches this selection.', 'Geen adres past bij deze selectie.', 'Aucune adresse ne correspond à cette sélection.', 'Nessun indirizzo corrisponde a questa selezione.', 'Ninguna dirección coincide con esta selección.', 'Żaden adres nie pasuje do wyboru.'],
+    ['<b>Feste IPs:</b> Adressen außerhalb des DHCP-Bereichs gelten automatisch als fest. Hast du einem Gerät in der FRITZ!Box dauerhaft eine Adresse innerhalb des Bereichs zugewiesen, markiere es mit der Nadel.<br><br><b>Frei</b> heißt: Home Assistant kennt kein Gerät mit dieser Adresse. Offline-Geräte liefert die FRITZ!Box teils ohne IP. War ein Gerät einmal online, merkt sich die Karte seine Adresse. Alle anderen trägst du selbst ein.', '<b>Static IPs:</b> Addresses outside the DHCP range count as static automatically. If you permanently assigned a device an address inside the range in the FRITZ!Box, mark it with the pin.<br><br><b>Free</b> means: Home Assistant knows no device with this address. The FRITZ!Box sometimes reports offline devices without an IP. Once a device has been online, the card remembers its address. You enter all others yourself.', '<b>Vaste IP\'s:</b> Adressen buiten het DHCP-bereik gelden automatisch als vast. Heb je een apparaat in de FRITZ!Box een vast adres binnen het bereik gegeven, markeer het dan met de punaise.<br><br><b>Vrij</b> betekent: Home Assistant kent geen apparaat met dit adres. Offline apparaten meldt de FRITZ!Box soms zonder IP. Is een apparaat eens online geweest, dan onthoudt de kaart het adres. De rest voer je zelf in.', '<b>IP fixes :</b> les adresses hors de la plage DHCP sont automatiquement considérées comme fixes. Si vous avez attribué en permanence à un appareil une adresse de la plage dans la FRITZ!Box, marquez-le avec l\'épingle.<br><br><b>Libre</b> signifie que Home Assistant ne connaît aucun appareil avec cette adresse. La FRITZ!Box signale parfois les appareils hors ligne sans IP. Dès qu\'un appareil a été en ligne, la carte retient son adresse. Saisissez vous-même les autres.', '<b>IP fissi:</b> gli indirizzi fuori dall\'intervallo DHCP valgono automaticamente come fissi. Se nel FRITZ!Box hai assegnato in modo permanente un indirizzo dell\'intervallo a un dispositivo, segnalo con la puntina.<br><br><b>Libero</b> significa che Home Assistant non conosce dispositivi con questo indirizzo. A volte il FRITZ!Box segnala i dispositivi offline senza IP. Se un dispositivo è stato online, la scheda ne ricorda l\'indirizzo. Gli altri li inserisci tu.', '<b>IP fijas:</b> las direcciones fuera del rango DHCP cuentan automáticamente como fijas. Si en la FRITZ!Box asignaste de forma permanente una dirección del rango a un dispositivo, márcalo con la chincheta.<br><br><b>Libre</b> significa que Home Assistant no conoce ningún dispositivo con esa dirección. La FRITZ!Box a veces comunica los dispositivos desconectados sin IP. Si un dispositivo estuvo conectado, la tarjeta recuerda su dirección. Las demás las introduces tú.', '<b>Stałe IP:</b> adresy poza zakresem DHCP są automatycznie uznawane za stałe. Jeśli w FRITZ!Box na stałe przydzielono urządzeniu adres z zakresu, oznacz je pinezką.<br><br><b>Wolny</b> oznacza, że Home Assistant nie zna urządzenia z tym adresem. Urządzenia offline FRITZ!Box podaje czasem bez IP. Jeśli urządzenie było choć raz online, karta pamięta jego adres. Pozostałe wpisujesz samodzielnie.'],
+    ['<b>DHCP-Bereich prüfen:</b> Home Assistant bekommt ihn von der FRITZ!Box nicht mitgeteilt. Angenommen ist die Werkseinstellung. Mit „DHCP-Bereich ändern“ trägst du deinen ein.<br><br>', '<b>Check the DHCP range:</b> The FRITZ!Box does not tell Home Assistant about it. The factory setting is assumed. Use “Change DHCP range” to enter yours.<br><br>', '<b>DHCP-bereik controleren:</b> De FRITZ!Box geeft het niet door aan Home Assistant. De fabrieksinstelling is aangenomen. Met "DHCP-bereik wijzigen" voer je het jouwe in.<br><br>', '<b>Vérifiez la plage DHCP :</b> la FRITZ!Box ne la communique pas à Home Assistant. Le réglage d\'usine est supposé. Saisissez la vôtre avec « Modifier la plage DHCP ».<br><br>', '<b>Controlla l\'intervallo DHCP:</b> il FRITZ!Box non lo comunica a Home Assistant. Si presume l\'impostazione di fabbrica. Inserisci il tuo con "Modifica intervallo DHCP".<br><br>', '<b>Revisa el rango DHCP:</b> la FRITZ!Box no se lo comunica a Home Assistant. Se supone el ajuste de fábrica. Introduce el tuyo con «Cambiar rango DHCP».<br><br>', '<b>Sprawdź zakres DHCP:</b> FRITZ!Box nie przekazuje go do Home Assistant. Przyjęto ustawienie fabryczne. Swój zakres wpiszesz przez „Zmień zakres DHCP”.<br><br>'],
+    ['Bitte zwei Zahlen von 1 bis 254 eingeben, die erste kleiner als die zweite.', 'Please enter two numbers from 1 to 254, the first smaller than the second.', 'Voer twee getallen van 1 tot 254 in, het eerste kleiner dan het tweede.', 'Saisissez deux nombres de 1 à 254, le premier inférieur au second.', 'Inserisci due numeri da 1 a 254, il primo minore del secondo.', 'Introduce dos números del 1 al 254, el primero menor que el segundo.', 'Wpisz dwie liczby od 1 do 254, pierwszą mniejszą od drugiej.'],
+    ['Keine IP-Adresse gefunden.', 'No IP address found.', 'Geen IP-adres gevonden.', 'Aucune adresse IP trouvée.', 'Nessun indirizzo IP trovato.', 'No se ha encontrado ninguna dirección IP.', 'Nie znaleziono adresu IP.'],
+    ['FRITZ! Überblick', 'FRITZ! Overview', 'FRITZ! Overzicht', 'FRITZ! Vue d\'ensemble', 'FRITZ! Panoramica', 'FRITZ! Resumen', 'FRITZ! Przegląd'],
+    ['Zustand des ganzen Netzes auf einen Blick', 'State of the whole network at a glance', 'De toestand van het hele netwerk in één oogopslag', 'L\'état de tout le réseau en un coup d\'œil', 'Lo stato di tutta la rete a colpo d\'occhio', 'El estado de toda la red de un vistazo', 'Stan całej sieci na pierwszy rzut oka'],
+    ['FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet'],
+    ['Status, Durchsatz, IP-Adressen und Neuverbindung', 'Status, throughput, IP addresses and reconnect', 'Status, doorvoer, IP-adressen en opnieuw verbinden', 'État, débit, adresses IP et reconnexion', 'Stato, traffico, indirizzi IP e riconnessione', 'Estado, tráfico, direcciones IP y reconexión', 'Stan, przepustowość, adresy IP i ponowne łączenie'],
+    ['FRITZ! Datenverkehr', 'FRITZ! Traffic', 'FRITZ! Dataverkeer', 'FRITZ! Trafic', 'FRITZ! Traffico', 'FRITZ! Tráfico', 'FRITZ! Ruch danych'],
+    ['Verlauf, Tagesvolumen und Hochrechnung', 'History, daily volume and projection', 'Verloop, dagvolume en prognose', 'Historique, volume quotidien et projection', 'Andamento, volume giornaliero e previsione', 'Historial, volumen diario y previsión', 'Przebieg, dzienna ilość danych i prognoza'],
+    ['FRITZ! Leitung', 'FRITZ! Line', 'FRITZ! Lijn', 'FRITZ! Ligne', 'FRITZ! Linea', 'FRITZ! Línea', 'FRITZ! Linia'],
+    ['Tarifabgleich, Leitungsqualität und Neuverbindungen', 'Plan comparison, line quality and reconnects', 'Abonnementsvergelijking, lijnkwaliteit en herverbindingen', 'Comparaison au forfait, qualité de ligne et reconnexions', 'Confronto con il contratto, qualità della linea e riconnessioni', 'Comparación con la tarifa, calidad de línea y reconexiones', 'Porównanie z umową, jakość linii i ponowne połączenia'],
+    ['FRITZ! Verbindungen', 'FRITZ! Connections', 'FRITZ! Verbindingen', 'FRITZ! Connexions', 'FRITZ! Connessioni', 'FRITZ! Conexiones', 'FRITZ! Połączenia'],
+    ['Verbindungsbaum nach Zugangspunkt oder Netzwerk', 'Connection tree by access point or network', 'Verbindingsboom per toegangspunt of netwerk', 'Arborescence par point d\'accès ou réseau', 'Albero delle connessioni per punto di accesso o rete', 'Árbol de conexiones por punto de acceso o red', 'Drzewo połączeń według punktu dostępowego lub sieci'],
+    ['FRITZ! Analyse', 'FRITZ! Analysis', 'FRITZ! Analyse', 'FRITZ! Analyse', 'FRITZ! Analisi', 'FRITZ! Análisis', 'FRITZ! Analiza'],
+    ['Findet schlechte Verbindungen und nennt Ursachen', 'Finds poor connections and names the causes', 'Vindt slechte verbindingen en noemt oorzaken', 'Trouve les mauvaises connexions et leurs causes', 'Trova le connessioni scarse e ne indica le cause', 'Encuentra malas conexiones y sus causas', 'Znajduje słabe połączenia i podaje przyczyny'],
+    ['FRITZ! Aktivität', 'FRITZ! Activity', 'FRITZ! Activiteit', 'FRITZ! Activité', 'FRITZ! Attività', 'FRITZ! Actividad', 'FRITZ! Aktywność'],
+    ['Online-Verlauf, neue Geräte und Ereignisse', 'Online history, new devices and events', 'Online-verloop, nieuwe apparaten en gebeurtenissen', 'Historique en ligne, nouveaux appareils et événements', 'Cronologia online, nuovi dispositivi ed eventi', 'Historial de conexión, dispositivos nuevos y eventos', 'Historia online, nowe urządzenia i zdarzenia'],
+    ['FRITZ! Geräteverwaltung', 'FRITZ! Device management', 'FRITZ! Apparaatbeheer', 'FRITZ! Gestion des appareils', 'FRITZ! Gestione dispositivi', 'FRITZ! Gestión de dispositivos', 'FRITZ! Zarządzanie urządzeniami'],
+    ['Hersteller, unbekannte Geräte und Aufräumen', 'Manufacturers, unknown devices and clean-up', 'Fabrikanten, onbekende apparaten en opruimen', 'Fabricants, appareils inconnus et nettoyage', 'Produttori, dispositivi sconosciuti e pulizia', 'Fabricantes, dispositivos desconocidos y limpieza', 'Producenci, nieznane urządzenia i porządki'],
+    ['Feste und freie Adressen, DHCP-Bereich', 'Static and free addresses, DHCP range', 'Vaste en vrije adressen, DHCP-bereik', 'Adresses fixes et libres, plage DHCP', 'Indirizzi fissi e liberi, intervallo DHCP', 'Direcciones fijas y libres, rango DHCP', 'Stałe i wolne adresy, zakres DHCP'],
+    ['FRITZ! Steuerung', 'FRITZ! Controls', 'FRITZ! Bediening', 'FRITZ! Commandes', 'FRITZ! Controlli', 'FRITZ! Controles', 'FRITZ! Sterowanie'],
+    ['WLAN, Internetzugang, Portfreigaben, Rufumleitungen', 'Wi-Fi, internet access, port forwarding, call diversions', 'Wifi, internettoegang, poortvrijgaven, oproepomleidingen', 'Wi-Fi, accès à Internet, partages de ports, renvois d\'appel', 'Wi-Fi, accesso a Internet, porte aperte, deviazioni di chiamata', 'Wifi, acceso a Internet, puertos abiertos, desvíos de llamada', 'Wi-Fi, dostęp do internetu, porty, przekierowania połączeń'],
+    ['FRITZ! Box und Repeater', 'FRITZ! Box and repeaters', 'FRITZ! Box en repeaters', 'FRITZ! Box et répéteurs', 'FRITZ! Box e ripetitori', 'FRITZ! Box y repetidores', 'FRITZ! Box i repeatery'],
+    ['Firmware, Temperatur und Neustart', 'Firmware, temperature and restart', 'Firmware, temperatuur en herstarten', 'Micrologiciel, température et redémarrage', 'Firmware, temperatura e riavvio', 'Firmware, temperatura y reinicio', 'Oprogramowanie, temperatura i ponowne uruchamianie'],
+    ['WLAN', 'Wi-Fi', 'Wifi', 'Wi-Fi', 'Wi-Fi', 'Wifi', 'Wi-Fi'],
+    ['{0} WLAN', '{0} Wi-Fi', '{0} wifi', '{0} Wi-Fi', '{0} Wi-Fi', '{0} wifi', '{0} Wi-Fi'],
+    ['3D-Drucker', '3D printer', '3D-printer', 'imprimante 3D', 'stampante 3D', 'impresora 3D', 'drukarka 3D'],
+    ['FRITZ!Box (leer = automatisch)', 'FRITZ!Box (empty = automatic)', 'FRITZ!Box (leeg = automatisch)', 'FRITZ!Box (vide = automatique)', 'FRITZ!Box (vuoto = automatico)', 'FRITZ!Box (vacío = automático)', 'FRITZ!Box (puste = automatycznie)'],
+    ['LAN-Anschluss', 'LAN port', 'LAN-poort', 'Port LAN', 'Porta LAN', 'Puerto LAN', 'Port LAN'],
+    ['IP-Adresse', 'IP address', 'IP-adres', 'Adresse IP', 'Indirizzo IP', 'Dirección IP', 'Adres IP'],
+    ['WLAN-Name', 'Wi-Fi name', 'Wifi-naam', 'Nom du Wi-Fi', 'Nome Wi-Fi', 'Nombre del wifi', 'Nazwa Wi-Fi'],
+    ['MAC-Adresse', 'MAC address', 'MAC-adres', 'Adresse MAC', 'Indirizzo MAC', 'Dirección MAC', 'Adres MAC'],
+    ['WLAN-Signal', 'Wi-Fi signal', 'Wifi-signaal', 'Signal Wi-Fi', 'Segnale Wi-Fi', 'Señal wifi', 'Sygnał Wi-Fi'],
+    ['WLAN gut', 'Wi-Fi good', 'Wifi goed', 'Wi-Fi bon', 'Wi-Fi buono', 'Wifi buena', 'Wi-Fi dobre'],
+    ['Es klingelt …', 'Ringing …', 'Gaat over …', 'Ça sonne …', 'Sta squillando …', 'Sonando …', 'Dzwoni …'],
+    ['WLAN-Details ausblenden', 'Hide Wi-Fi details', 'Wifi-details verbergen', 'Masquer les détails Wi-Fi', 'Nascondi dettagli Wi-Fi', 'Ocultar detalles del wifi', 'Ukryj szczegóły Wi-Fi'],
+    ['WLAN-Details', 'Wi-Fi details', 'Wifi-details', 'Détails Wi-Fi', 'Dettagli Wi-Fi', 'Detalles del wifi', 'Szczegóły Wi-Fi'],
+    ['QR-Code ausblenden', 'Hide QR code', 'QR-code verbergen', 'Masquer le QR code', 'Nascondi codice QR', 'Ocultar código QR', 'Ukryj kod QR'],
+    ['FRITZ!Box (angenommen)', 'FRITZ!Box (assumed)', 'FRITZ!Box (aangenomen)', 'FRITZ!Box (supposée)', 'FRITZ!Box (presunto)', 'FRITZ!Box (supuesta)', 'FRITZ!Box (przyjęto)'],
+    ['DHCP-Bereich', 'DHCP range', 'DHCP-bereik', 'Plage DHCP', 'Intervallo DHCP', 'Rango DHCP', 'Zakres DHCP'],
+    ['frei, im DHCP-Bereich', 'free, in the DHCP range', 'vrij, in het DHCP-bereik', 'libre, dans la plage DHCP', 'libero, nell\'intervallo DHCP', 'libre, en el rango DHCP', 'wolny, w zakresie DHCP'],
+    ['IP-Adressen', 'IP addresses', 'IP-adressen', 'Adresses IP', 'Indirizzi IP', 'Direcciones IP', 'Adresy IP'],
+    ['FRITZ! IP-Adressen', 'FRITZ! IP addresses', 'FRITZ! IP-adressen', 'FRITZ! Adresses IP', 'FRITZ! Indirizzi IP', 'FRITZ! Direcciones IP', 'FRITZ! Adresy IP'],
+    ['Zugangspunkt unbekannt', 'Unknown access point', 'Toegangspunt onbekend', 'Point d\'accès inconnu', 'Punto di accesso sconosciuto', 'Punto de acceso desconocido', 'Nieznany punkt dostępowy'],
+    ['Feste IP', 'Static IP', 'Vast IP', 'IP fixe', 'IP fisso', 'IP fija', 'Stały IP'],
+    ['Aussetzer#1', 'dropout', 'onderbreking', 'coupure', 'interruzione', 'corte', 'przerwa'],
+    ['Aussetzer#T', 'Dropouts', 'Onderbrekingen', 'Coupures', 'Interruzioni', 'Cortes', 'Przerwy'],
+    ['Geräte#T', 'Devices', 'Apparaten', 'Appareils', 'Dispositivi', 'Dispositivos', 'Urządzenia'],
+    ['Verbindungen#T', 'Connections', 'Verbindingen', 'Connexions', 'Connessioni', 'Conexiones', 'Połączenia'],
+  ];
+
   /* ───────────── 1 · Überblick ───────────── */
   class Overview extends Card {
     get vendors() { return true; }
-    static form = JUDGE;
+    static get form() { return JUDGE(); }
     async load() { const [D, line] = await Promise.all([this.insight(24), lineWeek(this.hass, this.box)]); return { D, line }; }
     html() {
       const con = this.st('is_connected'), on = this.clients().filter((c) => c.online), d = this.data;
@@ -790,21 +1343,21 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const net = !con || bad(con.state) ? null : con.state !== 'on' ? 0 : Math.max(10, 100 - Math.min(45, un * 4) - (nm.length && Math.min(...nm) < 4 ? 25 : nm.length && Math.min(...nm) < 6 ? 8 : 0));
       const sg = on.filter((c) => c.signal != null).map((c) => [0, 15, 60, 100, 100][sigLevel(c.signal, this.cfg).n]), wifi = sg.length ? avg(sg) : null;
       const stab = X.length ? avg(X.map((x) => 100 - Math.min(100, Math.max(0, x.h.drops.length - 1) * 15))) : null;
-      const R = [['Internet', net, 'k1', 84], ['WLAN-Signal', wifi, 'k3', 66], ['Stabilität', stab, 'k2', 48]];
-      const title = con?.state === 'off' ? 'Kein Internet' : !d ? 'Dein Netz' : N('crit') ? `${plural(N('crit'), 'Gerät hat', 'Geräte haben')} Probleme` : F.length || N('warn') ? 'Läuft, mit kleinen Schwächen' : 'Dein Netz läuft rund';
+      const R = [[tt('Internet'), net, 'k1', 84], [tt('WLAN-Signal'), wifi, 'k3', 66], [tt('Stabilität'), stab, 'k2', 48]];
+      const title = con?.state === 'off' ? tt('Kein Internet') : !d ? tt('Dein Netz') : N('crit') ? `${tt('{0} Probleme', plural(N('crit'), tt('Gerät hat'), tt('Geräte haben')))}` : F.length || N('warn') ? tt('Läuft, mit kleinen Schwächen') : tt('Dein Netz läuft rund');
       const up = this.st('connection_uptime'), nw = newDevices(this.hass, this.m, this.box, this.clients());
       const worst = X.filter((x) => x.a.cls === 'crit' || x.a.cls === 'warn');
-      return `<div class="hero"><svg viewBox="0 0 200 200" role="img" aria-label="${R.map(([l, v]) => `${l} ${v == null ? 'nicht gemessen' : nf(v) + ' Prozent'}`).join(', ')}">${R.map(([, v, k, r]) => { const c = 2 * Math.PI * r; return `<circle class="ring bg" cx="100" cy="100" r="${r}"/>${v == null ? '' : `<circle class="ring fg ${k}" cx="100" cy="100" r="${r}" transform="rotate(-90 100 100)" stroke-dasharray="${(c * Math.max(1, v) / 100).toFixed(1)} ${c.toFixed(1)}"/>`}`; }).join('')}</svg>
-      <div><h2>${esc(this.cfg.title || title)}</h2><div class="cap">${esc(this.box.name)} · ${plural(on.length, 'Gerät', 'Geräte')} online</div><div class="legend">${R.map(([l, v, k]) => `<div class="${k}"><i></i><span><b>${v == null ? '–' : `${nf(v)} %`}</b><span class="cap">${l}</span></span></div>`).join('')}</div></div></div>
-      <div class="sec tiles">${tile('Download', fRate(mbit(this.st('kb_s_received'))))}${tile('Upload', fRate(mbit(this.st('kb_s_sent'))))}${up && !bad(up.state) ? tile('Verbunden seit', fDur(since(up.state))) : ''}${nw.length ? tile('Neu im Netz', plural(nw.length, 'Gerät', 'Geräte'), esc(this.who(nw[0].c).maker || nw[0].c.name)) : d?.line.avail != null ? tile('Verfügbarkeit', `${nf(d.line.avail, d.line.avail > 99.99 ? 0 : 2)} %`, 'letzte 7 Tage') : ''}</div>
-      ${!d ? this.wait('Verlauf wird ausgewertet …') : `${F.length ? sec('Das fällt auf', this.fd(F.slice(0, 2)), F.length > 2 ? `und ${F.length - 2} weitere in der Analyse` : '') : ''}
-      ${worst.length ? sec('Geräte im Blick', `<div class="devs">${worst.slice(0, 4).map((x) => this.dev(x.c, x.a.why.join(' · '), '', `<span class="score c-${x.a.cls}"><span>${x.a.score}</span></span>`)).join('')}</div>`, worst.length > 4 ? `${worst.length} insgesamt` : '') : ''}`}`;
+      return `<div class="hero"><svg viewBox="0 0 200 200" role="img" aria-label="${R.map(([l, v]) => `${l} ${v == null ? tt('nicht gemessen') : nf(v) + tt(' Prozent')}`).join(', ')}">${R.map(([, v, k, r]) => { const c = 2 * Math.PI * r; return `<circle class="ring bg" cx="100" cy="100" r="${r}"/>${v == null ? '' : `<circle class="ring fg ${k}" cx="100" cy="100" r="${r}" transform="rotate(-90 100 100)" stroke-dasharray="${(c * Math.max(1, v) / 100).toFixed(1)} ${c.toFixed(1)}"/>`}`; }).join('')}</svg>
+      <div><h2>${esc(this.cfg.title || title)}</h2><div class="cap">${tt('{0} · {1} online', esc(this.box.name), plural(on.length, tt('Gerät'), tt('Geräte')))}</div><div class="legend">${R.map(([l, v, k]) => `<div class="${k}"><i></i><span><b>${v == null ? '–' : `${nf(v)} %`}</b><span class="cap">${l}</span></span></div>`).join('')}</div></div></div>
+      <div class="sec tiles">${tile(tt('Download'), fRate(mbit(this.st('kb_s_received'))))}${tile(tt('Upload'), fRate(mbit(this.st('kb_s_sent'))))}${up && !bad(up.state) ? tile(tt('Verbunden seit'), fDur(since(up.state))) : ''}${nw.length ? tile(tt('Neu im Netz'), plural(nw.length, tt('Gerät'), tt('Geräte')), esc(this.who(nw[0].c).maker || nw[0].c.name)) : d?.line.avail != null ? tile(tt('Verfügbarkeit'), `${nf(d.line.avail, d.line.avail > 99.99 ? 0 : 2)} %`, tt('letzte 7 Tage')) : ''}</div>
+      ${!d ? this.wait(tt('Verlauf wird ausgewertet …')) : `${F.length ? sec(tt('Das fällt auf'), this.fd(F.slice(0, 2)), F.length > 2 ? `${tt('und {0} weitere in der Analyse', F.length - 2)}` : '') : ''}
+      ${worst.length ? sec(tt('Geräte im Blick'), `<div class="devs">${worst.slice(0, 4).map((x) => this.dev(x.c, x.a.why.join(' · '), '', `<span class="score c-${x.a.cls}"><span>${x.a.score}</span></span>`)).join('')}</div>`, worst.length > 4 ? `${tt('{0} insgesamt', worst.length)}` : '') : ''}`}`;
     }
   }
 
   /* ───────────── 2 · Internet ───────────── */
   class Internet extends Card {
-    static form = [{ name: 'hide_ip', selector: { boolean: {} } }];
+    static get form() { return [{ name: 'hide_ip', selector: { boolean: {} } }]; }
     every() { return 2 * MIN; }
     async load() {
       const t1 = Date.now(), t0 = t1 - HOUR, d = this.box.r.kb_s_received, u = this.box.r.kb_s_sent, S = this.hass.states;
@@ -814,27 +1367,27 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     }
     flow(k, ic, label, role, maxRole, pts) {
       const v = mbit(this.st(role)), max = mbit(this.st(maxRole)), [n, u] = rateParts(v), pct = v != null && max ? Math.min(100, v / max * 100) : null;
-      return `<div class="flow ${k}"><div class="lb">${icon(ic)}<span class="t">${label}</span></div><div class="big" style="color:var(--tx)">${n}<small>${u}</small></div>${pts ? spark(pts, k, 200, 58) : '<div class="spark"></div>'}
-        ${pct != null ? `<div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div><div class="cap">${nf(pct)} % von ${fRate(max)}</div>` : ''}</div>`;
+      return `<div class="flow ${k}"><div class="lb">${icon(ic)}<span class="t">${label}</span></div><div class="big" style="color:var(--tx)">${n}<small>${u}</small></div>${pts ? spark(pts, k, 200, 58) : `<div class="spark"></div>`}
+        ${pct != null ? `<div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div><div class="cap">${tt('{0} % von {1}', nf(pct), fRate(max))}</div>` : ''}</div>`;
     }
     ip(l, st) {
       if (!st || bad(st.state)) return '';
-      return this.cfg.hide_ip && !this.ui.ip ? `<button class="tile" data-act="flip" data-v="ip"><span class="cap">${l}</span><b>Anzeigen</b></button>` : tile(l, esc(st.state), '', 'sm');
+      return this.cfg.hide_ip && !this.ui.ip ? `<button class="tile" data-act="flip" data-v="ip"><span class="cap">${l}</span>${tt('<b>Anzeigen</b>')}</button>` : tile(l, esc(st.state), '', 'sm');
     }
     html() {
       const c = this.st('is_connected'), l = this.st('is_linked'), up = this.st('connection_uptime'), type = this.st('connection_type');
-      const p = !c || bad(c.state) ? pill('', 'Status unbekannt') : c.state === 'on' ? pill('good', 'Verbunden') : pill('crit', l?.state === 'on' ? 'Leitung da, kein Internet' : 'Getrennt');
+      const p = !c || bad(c.state) ? pill('', tt('Status unbekannt')) : c.state === 'on' ? pill('good', tt('Verbunden')) : pill('crit', l?.state === 'on' ? tt('Leitung da, kein Internet') : tt('Getrennt'));
       const has = this.box.r.kb_s_received || this.box.r.kb_s_sent;
-      return `${this.head('Internet', p, type && !bad(type.state) ? `über ${esc(type.state)}` : '')}
-      ${has ? `<div class="flows">${this.flow('k1', 'down', 'Download', 'kb_s_received', 'max_kb_s_received', this.data?.d)}${this.flow('k2', 'up', 'Upload', 'kb_s_sent', 'max_kb_s_sent', this.data?.u)}</div>` : this.note('Diese FRITZ!Box liefert keine Durchsatzwerte. Aktiviere dort „Statusinformationen über UPnP übertragen“.')}
-      <div class="sec tiles">${up && !bad(up.state) ? tile('Verbunden seit', fDur(since(up.state)), fDate(up.state)) : ''}${this.ip('IPv4', this.st('external_ip'))}${this.ip('IPv6', this.st('external_ipv6'))}</div>
-      <div class="btns">${this.armBtn(this.box.r.reconnect, 'refresh', 'Neu verbinden', 'Internet kurz trennen?')}</div>${this.failNote()}`;
+      return `${this.head(tt('Internet'), p, type && !bad(type.state) ? `${tt('über {0}', esc(type.state))}` : '')}
+      ${has ? `<div class="flows">${this.flow('k1', 'down', tt('Download'), 'kb_s_received', 'max_kb_s_received', this.data?.d)}${this.flow('k2', 'up', tt('Upload'), 'kb_s_sent', 'max_kb_s_sent', this.data?.u)}</div>` : this.note(tt('Diese FRITZ!Box liefert keine Durchsatzwerte. Aktiviere dort „Statusinformationen über UPnP übertragen“.'))}
+      <div class="sec tiles">${up && !bad(up.state) ? tile(tt('Verbunden seit'), fDur(since(up.state)), fDate(up.state)) : ''}${this.ip('IPv4', this.st('external_ip'))}${this.ip('IPv6', this.st('external_ipv6'))}</div>
+      <div class="btns">${this.armBtn(this.box.r.reconnect, 'refresh', tt('Neu verbinden'), tt('Internet kurz trennen?'))}</div>${this.failNote()}`;
     }
   }
 
   /* ───────────── 3 · Datenverkehr ───────────── */
   class Traffic extends Card {
-    static form = [{ name: 'hours', selector: opts({ 1: '1 Stunde', 6: '6 Stunden', 24: '24 Stunden', 168: '7 Tage' }) }];
+    static get form() { return [{ name: 'hours', selector: opts({ 1: tt('1 Stunde'), 6: tt('6 Stunden'), 24: tt('24 Stunden'), 168: tt('7 Tage') }) }]; }
     init() { this.ui.range = Number(this.cfg.hours) || 6; }
     every() { return this.ui.range <= 6 ? MIN : 10 * MIN; }
     async load() {
@@ -846,7 +1399,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       } else {
         const s = await statistics(this.hass, [d, u], t0, 'hour', ['mean']);
         const f = (id) => (s[id] || []).map((x) => [ms(x.start) + HOUR / 2, x.mean == null ? null : x.mean * rateFactor(S[id])]);
-        D = f(d); U = f(u); if (!D.length && !U.length) throw new Error('Noch keine Langzeitstatistik vorhanden');
+        D = f(d); U = f(u); if (!D.length && !U.length) throw new Error(tt('Noch keine Langzeitstatistik vorhanden'));
         if (D.length !== U.length && D.length) { const m = new Map(U); U = D.map(([t]) => [t, m.get(t) ?? null]); }
       }
       const vol = await shared(this.hass, `vol:${this.box.id}`, 9 * MIN, async () => {
@@ -862,16 +1415,16 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       return { t0, t1, D, U, vol };
     }
     html() {
-      const d = this.data, rg = this.seg('range', this.ui.range, { 1: '1 Std.', 6: '6 Std.', 24: '24 Std.', 168: '7 Tage' });
-      if (!this.box.r.kb_s_received && !this.box.r.kb_s_sent) return this.head('Datenverkehr') + '<div class="empty">Keine Durchsatz-Sensoren vorhanden.</div>';
+      const d = this.data, rg = this.seg('range', this.ui.range, { 1: tt('1 Std.'), 6: tt('6 Std.'), 24: tt('24 Std.'), 168: tt('7 Tage') });
+      if (!this.box.r.kb_s_received && !this.box.r.kb_s_sent) return this.head(tt('Datenverkehr')) + `<div class="empty">${tt('Keine Durchsatz-Sensoren vorhanden.')}</div>`;
       const vals = (p) => (p || []).map((q) => q[1]).filter((v) => v != null), mx = (p) => vals(p).length ? Math.max(...vals(p)) : null, V = d?.vol, wk = V?.week.some((x) => x.d != null) ? V.week : null;
-      const top = wk && Math.max(...wk.map((x) => (x.d || 0) + (x.u || 0)), 0.1), pk = this.ui.range > 24 ? 'Höchstes Stundenmittel' : 'Spitze';
-      return `${this.head('Datenverkehr', rg)}
-      <div class="lg"><span><span class="key k1"></span>Download</span><span><span class="key k2"></span>Upload</span><span class="sp"></span><span>Mbit/s</span></div>
-      <div class="plot">${d ? chart({ w: this.pw(), h: 230, t0: d.t0, t1: d.t1, long: this.ui.range > 24, series: [{ name: 'Download', c: 'k1', pts: d.D }, { name: 'Upload', c: 'k2', pts: d.U }] }) : this.wait()}<div class="tip" data-k="tip" data-static></div></div>
+      const top = wk && Math.max(...wk.map((x) => (x.d || 0) + (x.u || 0)), 0.1), pk = this.ui.range > 24 ? tt('Höchstes Stundenmittel') : tt('Spitze');
+      return `${this.head(tt('Datenverkehr'), rg)}
+      <div class="lg"><span><span class="key k1"></span>${tt('Download')}</span><span><span class="key k2"></span>${tt('Upload')}</span><span class="sp"></span><span>Mbit/s</span></div>
+      <div class="plot">${d ? chart({ w: this.pw(), h: 230, t0: d.t0, t1: d.t1, long: this.ui.range > 24, series: [{ name: tt('Download'), c: 'k1', pts: d.D }, { name: tt('Upload'), c: 'k2', pts: d.U }] }) : this.wait()}<div class="tip" data-k="tip" data-static></div></div>
       ${d ? `<div class="cap" style="margin-top:14px">${pk}: ↓ ${fRate(mx(d.D))}, ↑ ${fRate(mx(d.U))}</div>` : ''}
-      ${wk ? sec('Datenvolumen pro Tag', `<div class="cols">${wk.map((x) => { const s = (x.d || 0) + (x.u || 0); return `<div class="col" title="↓ ${fSize(x.d)}, ↑ ${fSize(x.u)}"><b>${x.d == null && x.u == null ? '–' : nf(s, s < 10 ? 1 : 0)}</b><div class="st">${s ? `<i class="k2" style="height:${((x.u || 0) / top * 100).toFixed(1)}%"></i><i class="k1" style="height:${((x.d || 0) / top * 100).toFixed(1)}%"></i>` : ''}</div>${new Date(x.t).toLocaleDateString('de-DE', { weekday: 'short' })}</div>`; }).join('')}</div>`, 'GB') : ''}
-      ${V?.sum ? `<div class="sec tiles">${tile(V.partial ? 'Diesen Monat erfasst' : 'Dieser Monat', fSize(V.sum))}${V.avg != null ? tile('Pro Tag im Schnitt', fSize(V.avg)) : ''}${V.proj != null ? tile('Hochrechnung Monatsende', fSize(V.proj)) : ''}</div>` : ''}`;
+      ${wk ? sec(tt('Datenvolumen pro Tag'), `<div class="cols">${wk.map((x) => { const s = (x.d || 0) + (x.u || 0); return `<div class="col" title="↓ ${fSize(x.d)}, ↑ ${fSize(x.u)}"><b>${x.d == null && x.u == null ? '–' : nf(s, s < 10 ? 1 : 0)}</b><div class="st">${s ? `<i class="k2" style="height:${((x.u || 0) / top * 100).toFixed(1)}%"></i><i class="k1" style="height:${((x.d || 0) / top * 100).toFixed(1)}%"></i>` : ''}</div>${new Date(x.t).toLocaleDateString(LOC, { weekday: 'short' })}</div>`; }).join('')}</div>`, 'GB') : ''}
+      ${V?.sum ? `<div class="sec tiles">${tile(V.partial ? tt('Diesen Monat erfasst') : tt('Dieser Monat'), fSize(V.sum))}${V.avg != null ? tile(tt('Pro Tag im Schnitt'), fSize(V.avg)) : ''}${V.proj != null ? tile(tt('Hochrechnung Monatsende'), fSize(V.proj)) : ''}</div>` : ''}`;
     }
     pw() { return Math.max(220, this.w || 400); }
     after() {
@@ -890,7 +1443,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
 
   /* ───────────── 4 · Leitung ───────────── */
   class Line extends Card {
-    static form = [{ name: 'tariff_down', selector: num_(1, 10000, 'Mbit/s') }, { name: 'tariff_up', selector: num_(1, 10000, 'Mbit/s') }];
+    static get form() { return [{ name: 'tariff_down', selector: num_(1, 10000, 'Mbit/s') }, { name: 'tariff_up', selector: num_(1, 10000, 'Mbit/s') }]; }
     load() { return lineWeek(this.hass, this.box); }
     scale(l, v, f, stops, max) {
       if (v == null) return ''; const [c, t] = f(v), pos = Math.min(98, Math.max(2, v / max * 100));
@@ -898,28 +1451,28 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     }
     rate(k, l, link, max, tariff) {
       const v = mbit(this.st(link)) ?? mbit(this.st(max)), m = mbit(this.st(max)), [n, u] = rateParts(v), use = m ?? v, pct = tariff && use != null ? use / tariff * 100 : null;
-      return `<div class="flow ${k}"><div class="lb">${icon(k === 'k1' ? 'down' : 'up')}<span class="t">${l}</span></div><div class="big" style="color:var(--tx)">${n}<small>${u}</small></div>${pct != null ? `<div class="meter" style="margin-top:14px"><i style="width:${Math.min(100, pct)}%"></i></div><div class="cap">${nf(pct)} % vom Tarif (${fRate(tariff)})</div>` : m != null ? `<div class="cap" style="margin-top:6px">davon nutzbar ${fRate(m)}</div>` : ''}</div>`;
+      return `<div class="flow ${k}"><div class="lb">${icon(k === 'k1' ? 'down' : 'up')}<span class="t">${l}</span></div><div class="big" style="color:var(--tx)">${n}<small>${u}</small></div>${pct != null ? `<div class="meter" style="margin-top:14px"><i style="width:${Math.min(100, pct)}%"></i></div><div class="cap">${tt('{0} % vom Tarif ({1})', nf(pct), fRate(tariff))}</div>` : m != null ? `<div class="cap" style="margin-top:6px">${tt('davon nutzbar {0}', fRate(m))}</div>` : ''}</div>`;
     }
     html() {
       const v = (r) => num(this.st(r)), type = this.st('connection_type')?.state, con = this.st('is_connected'), d = this.data, ev = d?.ev, un = ev?.filter((e) => !e.auto) || [], auto = (ev?.length || 0) - un.length;
       const nd = v('link_noise_margin_received'), nu = v('link_noise_margin_sent'), ad = v('link_attenuation_received'), au = v('link_attenuation_sent'), dsl = [nd, nu, ad, au].some((x) => x != null);
       const worst = [nd, nu].filter((x) => x != null).map((x) => rateNoise(x)[0]), d1 = un.filter((e) => e.t > Date.now() - DAY).length;
-      const state = !con || bad(con.state) ? ['', 'Status unbekannt'] : con.state === 'off' ? ['crit', 'Getrennt'] : worst.includes('crit') || d1 >= 3 ? ['crit', 'Instabil'] : worst.includes('warn') || un.length >= 4 ? ['warn', 'Beobachten'] : ev ? ['good', 'Stabil'] : ['', 'Wird geprüft'];
+      const state = !con || bad(con.state) ? ['', tt('Status unbekannt')] : con.state === 'off' ? ['crit', tt('Getrennt')] : worst.includes('crit') || d1 >= 3 ? ['crit', tt('Instabil')] : worst.includes('warn') || un.length >= 4 ? ['warn', tt('Beobachten')] : ev ? ['good', tt('Stabil')] : ['', tt('Wird geprüft')];
       const NZ = [['crit', 4], ['warn', 2], ['good', 9]], AZ = [['good', 25], ['warn', 15], ['crit', 20]], day = (i) => { const t = new Date(); t.setHours(0, 0, 0, 0); return t.setDate(t.getDate() - i); };
       const wk = ev && [6, 5, 4, 3, 2, 1, 0].map((i) => { const a = day(i), b = day(i - 1); return { a, e: ev.filter((x) => x.t >= a && x.t < b) }; });
-      return `${this.head('Leitung', pill(...state), type && !bad(type) ? `Anschluss über ${esc(type)}` : '')}
-      <div class="flows">${this.rate('k1', 'Download', 'link_kb_s_received', 'max_kb_s_received', this.cfg.tariff_down)}${this.rate('k2', 'Upload', 'link_kb_s_sent', 'max_kb_s_sent', this.cfg.tariff_up)}</div>
-      ${dsl ? sec('Leitungsqualität', `<div class="tiles">${this.scale('Störabstand ↓', nd, rateNoise, NZ, 15)}${this.scale('Störabstand ↑', nu, rateNoise, NZ, 15)}${this.scale('Dämpfung ↓', ad, rateAtt, AZ, 60)}${this.scale('Dämpfung ↑', au, rateAtt, AZ, 60)}</div>`) : /dsl/i.test(type || '') ? this.note('Störabstand und Dämpfung sind ab Werk deaktiviert. Aktiviere die vier Entitäten beim Gerät deiner FRITZ!Box, dann erscheinen sie hier.') : ''}
-      ${!ev ? this.wait() : sec('Neuverbindungen', `<div class="week">${wk.map(({ a, e }) => { const n = e.filter((x) => !x.auto).length; return `<div><i class="${n > 2 ? 'c' : n ? 'w' : ''}">${e.length}</i>${new Date(a).toLocaleDateString('de-DE', { weekday: 'short' })}</div>`; }).join('')}</div>
-        ${un.length ? `<div class="feed" style="margin-top:18px">${un.slice(0, 4).map((e) => `<div class="ev warn"><span>${fDate(e.t)}</span><span class="cap">${e.open ? 'dauert an' : e.dur == null ? 'kurz' : fDur(e.dur)}</span></div>`).join('')}</div>` : ''}
-        ${auto ? this.note(`<b>${plural(auto, 'Trennung', 'Trennungen')} immer etwa zur gleichen Zeit</b> (gegen ${fTime(ev.find((e) => e.auto).t)} Uhr). Das ist vermutlich die automatische Trennung und zählt nicht als Störung.`) : ''}`, d.avail != null ? `${nf(d.avail, d.avail > 99.99 ? 0 : 2)} % verfügbar` : '')}`;
+      return `${this.head(tt('Leitung'), pill(...state), type && !bad(type) ? `${tt('Anschluss über {0}', esc(type))}` : '')}
+      <div class="flows">${this.rate('k1', tt('Download'), 'link_kb_s_received', 'max_kb_s_received', this.cfg.tariff_down)}${this.rate('k2', tt('Upload'), 'link_kb_s_sent', 'max_kb_s_sent', this.cfg.tariff_up)}</div>
+      ${dsl ? sec(tt('Leitungsqualität'), `<div class="tiles">${this.scale(tt('Störabstand ↓'), nd, rateNoise, NZ, 15)}${this.scale(tt('Störabstand ↑'), nu, rateNoise, NZ, 15)}${this.scale(tt('Dämpfung ↓'), ad, rateAtt, AZ, 60)}${this.scale(tt('Dämpfung ↑'), au, rateAtt, AZ, 60)}</div>`) : /dsl/i.test(type || '') ? this.note(tt('Störabstand und Dämpfung sind ab Werk deaktiviert. Aktiviere die vier Entitäten beim Gerät deiner FRITZ!Box, dann erscheinen sie hier.')) : ''}
+      ${!ev ? this.wait() : sec(tt('Neuverbindungen'), `<div class="week">${wk.map(({ a, e }) => { const n = e.filter((x) => !x.auto).length; return `<div><i class="${n > 2 ? 'c' : n ? 'w' : ''}">${e.length}</i>${new Date(a).toLocaleDateString(LOC, { weekday: 'short' })}</div>`; }).join('')}</div>
+        ${un.length ? `<div class="feed" style="margin-top:18px">${un.slice(0, 4).map((e) => `<div class="ev warn"><span>${fDate(e.t)}</span><span class="cap">${e.open ? tt('dauert an') : e.dur == null ? tt('kurz') : fDur(e.dur)}</span></div>`).join('')}</div>` : ''}
+        ${auto ? this.note(`${tt('<b>{0} immer etwa zur gleichen Zeit</b> (gegen {1} Uhr). Das ist vermutlich die automatische Trennung und zählt nicht als Störung.', plural(auto, tt('Trennung'), tt('Trennungen')), fTime(ev.find((e) => e.auto).t))}`) : ''}`, d.avail != null ? `${tt('{0} % verfügbar', nf(d.avail, d.avail > 99.99 ? 0 : 2))}` : '')}`;
     }
   }
 
   /* ───────────── 5 · Verbindungen ───────────── */
   class Connections extends Card {
     get vendors() { return true; }
-    static form = [{ name: 'group_by', selector: opts({ ap: 'Zugangspunkt', net: 'Netzwerk' }) }, ...THRESH];
+    static get form() { return [{ name: 'group_by', selector: opts({ ap: tt('Zugangspunkt'), net: tt('Netzwerk') }) }, ...THRESH]; }
     init() { this.ui.group = this.cfg.group_by === 'net' ? 'net' : 'ap'; this.ui.show ??= 'online'; this.ui.pick = ''; }
     getCardSize() { return 14; }
     // Verbindungsbaum: links und rechts vom Zugangspunkt, auf schmalen Karten darunter
@@ -929,11 +1482,11 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const style = (c) => { const l = c.online && c.kind !== 'lan' ? sigLevel(c.signal, this.cfg) : null; return !c.online ? ['c-none', 'weak'] : c.kind === 'lan' ? ['k3', ''] : !l ? ['c-none', ''] : l.n >= 3 ? ['c-good', ''] : l.n === 2 ? ['c-warn', 'mid'] : ['c-crit', 'weak']; };
       const pill = (c, x, yy, ww) => { const [k] = style(c); return `<button class="nd ${c.online ? '' : 'off'}" data-k="n-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}" title="${esc(c.name)}" style="left:${x}px;top:${yy}px;width:${ww}px"><span class="g ${k}">${icon(glyph(c, c.ident))}</span><span class="m"><b>${esc(c.name)}</b><span class="cap">${esc(sub(c, wide))}</span></span>${c.online && c.kind !== 'lan' ? bars(c.signal, this.cfg) : ''}</button>`; };
       for (const [g, all] of groups) {
-        const L = [...all].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de')), cut = L.length > max ? L.slice(0, max - 1) : L, rest = L.length - cut.length, n = cut.length + (rest ? 1 : 0);
-        const wl = all.filter((c) => c.kind === 'wlan').length, la = all.filter((c) => c.kind === 'lan').length, info = [wl && `${wl} WLAN`, la && `${la} LAN`].filter(Boolean).join(' · ') || plural(all.length, 'Gerät', 'Geräte');
-        const U = this.ui.group === 'ap' ? mesh.v?.up[g] : null, upl = U ? `über ${U.to}${U.lan ? ', LAN' : U.band ? `, ${U.band}` : ''}` : '', HH = upl ? (wide ? 94 : 76) : 56;
+        const L = [...all].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, LOC)), cut = L.length > max ? L.slice(0, max - 1) : L, rest = L.length - cut.length, n = cut.length + (rest ? 1 : 0);
+        const wl = all.filter((c) => c.kind === 'wlan').length, la = all.filter((c) => c.kind === 'lan').length, info = [wl && `${tt('{0} WLAN', wl)}`, la && `${la} LAN`].filter(Boolean).join(' · ') || plural(all.length, tt('Gerät'), tt('Geräte'));
+        const U = this.ui.group === 'ap' ? mesh.v?.up[g] : null, upl = U ? `${tt('über {0}', U.to)}${U.lan ? ', LAN' : U.band ? `, ${U.band}` : ''}` : '', HH = upl ? (wide ? 94 : 76) : 56;
         const hub = (x, yy, ww) => `<div class="hub" data-k="h-${esc(g)}" style="left:${x}px;top:${yy}px;height:${HH}px;${ww ? `width:${ww}px` : ''}">${icon(this.ui.group === 'net' ? (g === 'LAN' ? 'lan' : 'wifi') : 'box')}<span style="min-width:0"><b>${esc(g)}</b><span class="cap">${info}${upl ? `<br>${esc(upl)}` : ''}</span></span></div>`;
-        const more = (x, yy, ww) => `<button class="nd more" data-k="m-${esc(g)}" data-act="pick" data-v="${esc(g)}" style="left:${x}px;top:${yy}px;width:${ww}px">${rest} weitere anzeigen</button>`;
+        const more = (x, yy, ww) => `<button class="nd more" data-k="m-${esc(g)}" data-act="pick" data-v="${esc(g)}" style="left:${x}px;top:${yy}px;width:${ww}px">${tt('{0} weitere anzeigen', rest)}</button>`;
         if (wide) {
           const half = Math.ceil(n / 2), hw = Math.min(250, w * .25), gap = Math.min(110, w * .085), pw = (w - hw - 2 * gap) / 2, bh = Math.max(HH, Math.max(1, half) * H - 8), cy = y + bh / 2;
           for (let i = 0; i < n; i++) {
@@ -953,84 +1506,84 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     }
     html() {
       const all = clientList(this.hass, this.m).map((c) => ({ ...c, ident: this.who(c) })), on = all.filter((c) => c.online), u = this.ui, weak = (c) => c.online && sigLevel(c.signal, this.cfg)?.n === 1;
-      if (!all.length) return this.head('Verbindungen') + '<div class="empty">Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.</div>';
-      const noMesh = on.length > 0 && on.every((c) => c.ap === UNKNOWN_AP), gk = (c) => u.group === 'ap' ? c.ap : c.kind === 'lan' ? 'LAN' : c.ssid || 'Netzwerk unbekannt';
+      if (!all.length) return this.head(tt('Verbindungen#T')) + `<div class="empty">${tt('Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.')}</div>`;
+      const noMesh = on.length > 0 && on.every((c) => c.ap === UNKNOWN_AP), gk = (c) => u.group === 'ap' ? c.ap : c.kind === 'lan' ? 'LAN' : c.ssid || tt('Netzwerk unbekannt');
       const groups = [...on.reduce((m, c) => m.set(gk(c), (m.get(gk(c)) || 0) + 1), new Map())].sort((a, b) => (a[0] === UNKNOWN_AP) - (b[0] === UNKNOWN_AP) || (b[0] === this.box.name) - (a[0] === this.box.name) || b[1] - a[1]);
       if (u.pick && !groups.some(([g]) => g === u.pick)) u.pick = '';
       const q = (u.q || '').toLowerCase().trim(), F = { online: (c) => c.online, wlan: (c) => c.online && c.kind === 'wlan', lan: (c) => c.online && c.kind === 'lan', weak, offline: (c) => !c.online, ...Object.fromEntries(Object.values(BAND).map((b) => [b, (c) => c.online && c.band === b])) }, inG = (c) => !u.pick || gk(c) === u.pick, n = (k) => all.filter((c) => F[k](c) && inG(c)).length;
       const list = all.filter((c) => (q || (F[u.show] || F.online)(c)) && inG(c) && (!q || [c.name, c.ip, c.mac, c.host, c.ssid, c.ap, c.ident.maker, c.ident.hint].join(' ').toLowerCase().includes(q)));
       const lim = u.more || q ? 1e9 : 8;
-      const sub = (c, wide) => !c.online ? (c.last ? `zuletzt vor ${fDur(since(c.last))}` : 'offline') : [c.ident.generic && (c.ident.maker || c.ident.hint), c.kind === 'lan' && (c.port ? `LAN ${c.port}` : 'LAN'), c.band, c.guest && 'Gast', c.down != null ? fRate(c.down) : c.maxDown != null ? `bis ${fRate(c.maxDown)}` : '', (wide || noMesh) && c.ip].filter(Boolean).join(' · ') || c.ip || kindT(c);
+      const sub = (c, wide) => !c.online ? (c.last ? `${tt('zuletzt vor {0}', fDur(since(c.last)))}` : tt('offline')) : [c.ident.generic && (c.ident.maker || c.ident.hint), c.kind === 'lan' && (c.port ? `LAN ${c.port}` : 'LAN'), c.band, c.guest && tt('Gast'), c.down != null ? fRate(c.down) : c.maxDown != null ? `${tt('bis {0}', fRate(c.maxDown))}` : '', (wide || noMesh) && c.ip].filter(Boolean).join(' · ') || c.ip || kindT(c);
       const T = [...list.reduce((m, c) => m.set(gk(c), [...(m.get(gk(c)) || []), c]), new Map())], ord = new Map(groups.map(([g], i) => [g, i])); T.sort((a, b) => (ord.get(a[0]) ?? 99) - (ord.get(b[0]) ?? 99));
       const lg = (k, l, d = '') => `<span><svg viewBox="0 0 28 6" class="${k}" aria-hidden="true"><path d="M2 3H26" ${d ? `stroke-dasharray="${d}"` : ''}/></svg>${l}</span>`;
-      return `${this.head('Verbindungen', noMesh ? '' : this.seg('group', u.group, { ap: 'Zugangspunkt', net: 'Netzwerk' }), `${nf(on.length)} von ${nf(all.length)} Geräten online`)}
-      ${noMesh ? this.note('Die FRITZ!Box liefert keine Mesh-Informationen, deshalb fehlen Zugangspunkt und Verbindungsart. Ist in den Optionen der Integration die „alte Erkennungsmethode“ aktiv, schalte sie aus.') : this.chips('pick', u.pick, [['', 'Alle', on.length], ...groups.map(([g, k]) => [g, g, k])])}
-      <div style="margin-top:12px">${this.chips('show', u.show, [['online', 'Online', n('online')], ...(noMesh ? [] : [['wlan', 'WLAN', n('wlan')], ['lan', 'LAN', n('lan')], ...Object.values(BAND).filter((b) => on.some((c) => c.band === b)).map((b) => [b, b, n(b)])]), ...(all.some((c) => c.signal != null) ? [['weak', 'Schwach', n('weak')]] : []), ['offline', 'Offline', n('offline')]])}</div>
-      <input type="search" placeholder="Name, Hersteller, IP oder WLAN" aria-label="Geräte suchen">
-      ${!list.length ? '<div class="empty">Kein Gerät passt zu dieser Auswahl.</div>' : noMesh ? `<div class="devs" style="margin-top:18px">${list.slice(0, lim).map((c) => this.dev(c, sub(c), '')).join('')}</div>${!q && list.length > 8 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${u.more ? 'Weniger anzeigen' : `Alle ${list.length} anzeigen`}</button></div>` : ''}`
-        : `${this.tree(T, sub, !!(u.pick || q))}${u.show === 'offline' ? '' : `<div class="lines">${lg('k3', 'LAN')}${lg('c-good', 'WLAN gut')}${lg('c-warn', 'mittel', '6 5')}${lg('c-crit', 'schwach', '1 6')}</div>`}`}`;
+      return `${this.head(tt('Verbindungen#T'), noMesh ? '' : this.seg('group', u.group, { ap: tt('Zugangspunkt'), net: tt('Netzwerk') }), `${tt('{0} von {1} Geräten online', nf(on.length), nf(all.length))}`)}
+      ${noMesh ? this.note(tt('Die FRITZ!Box liefert keine Mesh-Informationen, deshalb fehlen Zugangspunkt und Verbindungsart. Ist in den Optionen der Integration die „alte Erkennungsmethode“ aktiv, schalte sie aus.')) : this.chips('pick', u.pick, [['', tt('Alle'), on.length], ...groups.map(([g, k]) => [g, g, k])])}
+      <div style="margin-top:12px">${this.chips('show', u.show, [['online', tt('Online'), n('online')], ...(noMesh ? [] : [['wlan', tt('WLAN'), n('wlan')], ['lan', 'LAN', n('lan')], ...Object.values(BAND).filter((b) => on.some((c) => c.band === b)).map((b) => [b, b, n(b)])]), ...(all.some((c) => c.signal != null) ? [['weak', tt('Schwach'), n('weak')]] : []), ['offline', tt('Offline'), n('offline')]])}</div>
+      <input type="search" placeholder="${tt('Name, Hersteller, IP oder WLAN')}" aria-label="${tt('Geräte suchen')}">
+      ${!list.length ? `<div class="empty">${tt('Kein Gerät passt zu dieser Auswahl.')}</div>` : noMesh ? `<div class="devs" style="margin-top:18px">${list.slice(0, lim).map((c) => this.dev(c, sub(c), '')).join('')}</div>${!q && list.length > 8 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${u.more ? tt('Weniger anzeigen') : `${tt('Alle {0} anzeigen', list.length)}`}</button></div>` : ''}`
+        : `${this.tree(T, sub, !!(u.pick || q))}${u.show === 'offline' ? '' : `<div class="lines">${lg('k3', 'LAN')}${lg('c-good', tt('WLAN gut'))}${lg('c-warn', tt('mittel'), '6 5')}${lg('c-crit', tt('schwach'), '1 6')}</div>`}`}`;
     }
   }
 
   /* ───────────── 6 · Analyse ───────────── */
   class Analysis extends Card {
     get vendors() { return true; }
-    static form = [{ name: 'hours', selector: opts({ 24: '24 Stunden', 72: '3 Tage', 168: '7 Tage' }) }, ...JUDGE];
+    static get form() { return [{ name: 'hours', selector: opts({ 24: tt('24 Stunden'), 72: tt('3 Tage'), 168: tt('7 Tage') }) }, ...JUDGE()]; }
     init() { this.ui.range = Number(this.cfg.hours) || 24; this.ui.tab ??= 'dev'; }
     getCardSize() { return 12; }
     async load() { const [D, line] = await Promise.all([this.insight(this.ui.range), lineWeek(this.hass, this.box)]); return { D, line }; }
     html() {
-      const rg = this.seg('range', this.ui.range, { 24: '24 Std.', 72: '3 Tage', 168: '7 Tage' }), d = this.data;
-      if (!d) return this.head('Analyse', rg) + this.wait('Verlauf wird ausgewertet …');
+      const rg = this.seg('range', this.ui.range, { 24: tt('24 Std.'), 72: tt('3 Tage'), 168: tt('7 Tage') }), d = this.data;
+      if (!d) return this.head(tt('Analyse'), rg) + this.wait(tt('Verlauf wird ausgewertet …'));
       const X = judge(this.clients(), d.D, this.cfg), N = (k) => X.filter((x) => x.a.cls === k).length, F = this.findings(d.D, d.line, X), tab = this.ui.tab, big = (k, l) => `<div class="tile"><b style="font-size:34px;line-height:1.1">${N(k)}</b><small><span class="key c-${k}"></span>${l}</small></div>`;
       const noSig = X.filter((x) => x.c.kind === 'wlan' && !x.c.r.signal_strength).length, issues = X.filter((x) => x.a.cls === 'crit' || x.a.cls === 'warn'), aps = apStats(X, this.cfg), pk = peakHour(X);
       let body = '';
-      if (tab === 'dev') { const L = this.ui.all ? X : issues; body = `${L.length ? `<div class="devs">${L.map((x) => this.dev(x.c, x.a.why.join(' · ') || (x.a.blind ? 'Signal nicht gemessen' : 'keine Auffälligkeiten'), '', `<span class="score c-${x.a.cls}"><span>${x.a.score}</span></span>`)).join('')}</div>` : this.fd([{ l: 'good', t: 'Kein Gerät ist auffällig', d: 'Weder schwache Signale noch wiederholte Aussetzer.' }])}<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="all">${this.ui.all ? 'Nur auffällige' : `Alle ${X.length} Geräte anzeigen`}</button></div>`; }
-      else if (tab === 'net') body = this.fd(F.length ? F : [{ l: 'good', t: 'Anschluss und Zugangspunkte sind unauffällig', d: 'Keine gehäuften Ausfälle, keine Schwäche an der Leitung.' }]);
-      else if (tab === 'ap') body = aps.length ? `<div class="tiles aps">${aps.map((p) => { const l = sigLevel(p.s, this.cfg); return `<div class="tile"><b>${esc(p.ap)}</b><small>${plural(p.n, 'Gerät', 'Geräte')}</small><div style="display:flex;align-items:center;gap:12px;margin-top:18px">${bars(p.s, this.cfg)}<span>${p.s == null ? 'Signal nicht gemessen' : `${nf(p.s)} dBm, ${l.t}`}</span></div><small style="margin-top:8px">${plural(p.dr, 'Aussetzer', 'Aussetzer')}${p.weak ? ` · ${p.weak} mit schwachem Signal` : ''}</small></div>`; }).join('')}</div>` : '<div class="empty">Keine Mesh-Informationen vorhanden.</div>';
-      else { const m = Math.max(...pk.n, 1); body = pk.sum ? `<div class="hours" role="img" aria-label="Aussetzer nach Uhrzeit">${pk.n.map((v, i) => `<i class="${v ? 'on' : ''}" style="height:${v / m * 100}%" title="${i} bis ${i + 1} Uhr: ${v}"></i>`).join('')}</div><div class="hx"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></div><p style="margin:18px 0 0">${pk.clear ? `Die meisten Aussetzer liegen zwischen ${pk.best} und ${(pk.best + 2) % 24} Uhr (${pk.val} von ${pk.sum}).` : `${pk.sum} Aussetzer, über den Tag verteilt. Ein festes Zeitmuster ist nicht zu erkennen.`}</p>` : this.fd([{ l: 'good', t: 'Keine Aussetzer im Zeitraum', d: 'Für ein Zeitmuster gibt es nichts auszuwerten.' }]); }
-      return `${this.head('Analyse', rg, `${plural(X.length, 'Gerät', 'Geräte')} ausgewertet`)}
-      <div class="tiles">${big('crit', 'schlecht')}${big('warn', 'beobachten')}${big('good', 'stabil')}${N('none') ? big('none', 'ohne Signalwert') : ''}</div>
-      <div style="margin:30px 0 20px">${this.chips('tab', tab, [['dev', 'Geräte', issues.length], ['net', 'Netz', F.length], ['ap', 'Zugangspunkte'], ['time', 'Uhrzeiten']])}</div>${body}
-      ${noSig && (tab === 'dev' || tab === 'ap') ? this.note(`<b>Für ${plural(noSig, 'WLAN-Gerät', 'WLAN-Geräte')} fehlt die Signalstärke.</b> Einschalten kannst du sie in der Karte „Geräteverwaltung“ unter „Aufräumen“.`) : ''}
-      <div class="cap" style="margin-top:22px">Als Aussetzer zählt, wenn ein Gerät weniger als ${this.cfg.short_drop ?? 30} Minuten offline war. Ganz kurze Unterbrechungen sieht Home Assistant nicht.</div>`;
+      if (tab === 'dev') { const L = this.ui.all ? X : issues; body = `${L.length ? `<div class="devs">${L.map((x) => this.dev(x.c, x.a.why.join(' · ') || (x.a.blind ? tt('Signal nicht gemessen') : tt('keine Auffälligkeiten')), '', `<span class="score c-${x.a.cls}"><span>${x.a.score}</span></span>`)).join('')}</div>` : this.fd([{ l: 'good', t: tt('Kein Gerät ist auffällig'), d: tt('Weder schwache Signale noch wiederholte Aussetzer.') }])}<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="all">${this.ui.all ? tt('Nur auffällige') : `${tt('Alle {0} Geräte anzeigen', X.length)}`}</button></div>`; }
+      else if (tab === 'net') body = this.fd(F.length ? F : [{ l: 'good', t: tt('Anschluss und Zugangspunkte sind unauffällig'), d: tt('Keine gehäuften Ausfälle, keine Schwäche an der Leitung.') }]);
+      else if (tab === 'ap') body = aps.length ? `<div class="tiles aps">${aps.map((p) => { const l = sigLevel(p.s, this.cfg); return `<div class="tile"><b>${esc(p.ap)}</b><small>${plural(p.n, tt('Gerät'), tt('Geräte'))}</small><div style="display:flex;align-items:center;gap:12px;margin-top:18px">${bars(p.s, this.cfg)}<span>${p.s == null ? tt('Signal nicht gemessen') : `${nf(p.s)} dBm, ${l.t}`}</span></div><small style="margin-top:8px">${plural(p.dr, tt('Aussetzer#1'), tt('Aussetzer'))}${p.weak ? ` · ${tt('{0} mit schwachem Signal', p.weak)}` : ''}</small></div>`; }).join('')}</div>` : `<div class="empty">${tt('Keine Mesh-Informationen vorhanden.')}</div>`;
+      else { const m = Math.max(...pk.n, 1); body = pk.sum ? `<div class="hours" role="img" aria-label="${tt('Aussetzer nach Uhrzeit')}">${pk.n.map((v, i) => `<i class="${v ? 'on' : ''}" style="height:${v / m * 100}%" title="${tt('{0} bis {1} Uhr: {2}', i, i + 1, v)}"></i>`).join('')}</div><div class="hx"><span>${tt('0 Uhr')}</span><span>6</span><span>12</span><span>18</span><span>24</span></div><p style="margin:18px 0 0">${pk.clear ? `${tt('Die meisten Aussetzer liegen zwischen {0} und {1} Uhr ({2} von {3}).', pk.best, (pk.best + 2) % 24, pk.val, pk.sum)}` : `${tt('{0} Aussetzer, über den Tag verteilt. Ein festes Zeitmuster ist nicht zu erkennen.', pk.sum)}`}</p>` : this.fd([{ l: 'good', t: tt('Keine Aussetzer im Zeitraum'), d: tt('Für ein Zeitmuster gibt es nichts auszuwerten.') }]); }
+      return `${this.head(tt('Analyse'), rg, `${tt('{0} ausgewertet', plural(X.length, tt('Gerät'), tt('Geräte')))}`)}
+      <div class="tiles">${big('crit', tt('schlecht'))}${big('warn', tt('beobachten'))}${big('good', tt('stabil'))}${N('none') ? big('none', tt('ohne Signalwert')) : ''}</div>
+      <div style="margin:30px 0 20px">${this.chips('tab', tab, [['dev', tt('Geräte#T'), issues.length], ['net', tt('Netz'), F.length], ['ap', tt('Zugangspunkte')], ['time', tt('Uhrzeiten')]])}</div>${body}
+      ${noSig && (tab === 'dev' || tab === 'ap') ? this.note(`${tt('<b>Für {0} fehlt die Signalstärke.</b> Einschalten kannst du sie in der Karte „Geräteverwaltung“ unter „Aufräumen“.', plural(noSig, tt('WLAN-Gerät'), tt('WLAN-Geräte')))}`) : ''}
+      <div class="cap" style="margin-top:22px">${tt('Als Aussetzer zählt, wenn ein Gerät weniger als {0} Minuten offline war. Ganz kurze Unterbrechungen sieht Home Assistant nicht.', this.cfg.short_drop ?? 30)}</div>`;
     }
   }
 
   /* ───────────── 7 · Aktivität ───────────── */
   class Activity extends Card {
     get vendors() { return true; }
-    static form = [{ name: 'ignore', selector: { entity: { multiple: true, filter: { integration: 'fritz', domain: 'device_tracker' } } } }];
+    static get form() { return [{ name: 'ignore', selector: { entity: { multiple: true, filter: { integration: 'fritz', domain: 'device_tracker' } } } }]; }
     async load() { const [D, line] = await Promise.all([this.insight(24), lineWeek(this.hass, this.box)]); return { D, line }; }
     html() {
       const cl = this.clients(), d = this.data, on = cl.filter((c) => c.online).length;
-      if (!d) return this.head('Aktivität') + this.wait();
+      if (!d) return this.head(tt('Aktivität')) + this.wait();
       const { D, line } = d, n = 96, w = (D.t1 - D.t0) / n, cnt = Array.from({ length: n }, (_, i) => { const t = D.t0 + (i + .5) * w; return [t, cl.reduce((q, c) => { const r = D.dev[c.key]?.rows || []; let s = null; for (const x of r) { if (x.t > t) break; s = x.s; } return q + (s === 'home'); }, 0)]; });
       const V = cnt.map((x) => x[1]), nw = newDevices(this.hass, this.m, this.box, cl);
-      const ev = [...line.ev.filter((e) => e.t > D.t0).map((e) => ({ t: e.t, c: e.auto ? '' : 'warn', x: e.auto ? 'Automatische Neuverbindung' : 'Internet neu verbunden' })), ...D.net.map((e) => ({ t: e.t, c: 'crit', x: `${e.n} Geräte gleichzeitig weg` }))];
-      for (const c of cl) { const h = D.dev[c.key]; if (!h) continue; const skip = new Set(dropsOf(h.rows, (this.cfg.short_drop ?? 30) * MIN).flatMap((x) => [x.t, x.t + x.dur])); h.rows.forEach((r, i) => { const p = h.rows[i - 1]; if (!p || skip.has(r.t) || r.s === p.s) return; if (r.s === 'home' && p.s === 'not_home') ev.push({ t: r.t, c: 'good', x: `${c.name} ist online` }); else if (r.s === 'not_home' && p.s === 'home') ev.push({ t: r.t, c: '', x: `${c.name} ist offline` }); }); }
+      const ev = [...line.ev.filter((e) => e.t > D.t0).map((e) => ({ t: e.t, c: e.auto ? '' : 'warn', x: e.auto ? tt('Automatische Neuverbindung') : tt('Internet neu verbunden') })), ...D.net.map((e) => ({ t: e.t, c: 'crit', x: `${tt('{0} Geräte gleichzeitig weg', e.n)}` }))];
+      for (const c of cl) { const h = D.dev[c.key]; if (!h) continue; const skip = new Set(dropsOf(h.rows, (this.cfg.short_drop ?? 30) * MIN).flatMap((x) => [x.t, x.t + x.dur])); h.rows.forEach((r, i) => { const p = h.rows[i - 1]; if (!p || skip.has(r.t) || r.s === p.s) return; if (r.s === 'home' && p.s === 'not_home') ev.push({ t: r.t, c: 'good', x: `${tt('{0} ist online', c.name)}` }); else if (r.s === 'not_home' && p.s === 'home') ev.push({ t: r.t, c: '', x: `${tt('{0} ist offline', c.name)}` }); }); }
       ev.sort((a, b) => b.t - a.t);
       const top = cl.map((c) => ({ c, v: D.dev[c.key]?.today || 0, s: D.dev[c.key]?.share ?? 100 })).filter((x) => x.v > 0 && x.s < 90).sort((a, b) => b.v - a.v).slice(0, 5), mx = top[0]?.v || 1;
-      return `${this.head('Aktivität', '', 'letzte 24 Stunden')}
-      <div class="flow k1"><div class="big" style="color:var(--tx)">${on}<small>Geräte online</small></div>${spark(cnt, 'k1', 400, 70, 0, Math.max(...V) * 1.1)}<div class="hx"><span>${fTime(D.t0)}</span><span>zwischen ${Math.min(...V)} und ${Math.max(...V)}</span><span>jetzt</span></div></div>
-      ${nw.length ? sec('Neu im Netz', `<div class="devs">${nw.slice(0, 4).map((x) => this.dev(x.c, `${idText(this.who(x.c), x.c.name)} · seit ${fDate(x.t)}`, '')).join('')}</div>`, 'letzte 7 Tage') : ''}
-      ${top.length ? sec('Heute online', top.map((x) => `<div style="margin-top:14px"><div style="display:flex;gap:12px;margin-bottom:7px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.c.name)}</span><span class="cap" style="margin-left:auto;white-space:nowrap">${fDur(x.v)}</span></div><div class="meter k1" style="margin:0"><i style="width:${x.v / mx * 100}%"></i></div></div>`).join(''), 'ohne Dauergeräte') : ''}
-      ${sec('Ereignisse', ev.length ? `<div class="feed">${ev.slice(0, this.ui.more ? 40 : 6).map((e) => `<div class="ev ${e.c}"><span>${esc(e.x)}</span><span class="cap">${fTime(e.t)}</span></div>`).join('')}</div>${ev.length > 6 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? 'Weniger anzeigen' : 'Mehr anzeigen'}</button></div>` : ''}` : '<div class="cap">Keine Ereignisse.</div>')}`;
+      return `${this.head(tt('Aktivität'), '', tt('letzte 24 Stunden'))}
+      <div class="flow k1"><div class="big" style="color:var(--tx)">${on}<small>${tt('Geräte online')}</small></div>${spark(cnt, 'k1', 400, 70, 0, Math.max(...V) * 1.1)}<div class="hx"><span>${fTime(D.t0)}</span><span>${tt('zwischen {0} und {1}', Math.min(...V), Math.max(...V))}</span><span>${tt('jetzt')}</span></div></div>
+      ${nw.length ? sec(tt('Neu im Netz'), `<div class="devs">${nw.slice(0, 4).map((x) => this.dev(x.c, `${tt('{0} · seit {1}', idText(this.who(x.c), x.c.name), fDate(x.t))}`, '')).join('')}</div>`, tt('letzte 7 Tage')) : ''}
+      ${top.length ? sec(tt('Heute online'), top.map((x) => `<div style="margin-top:14px"><div style="display:flex;gap:12px;margin-bottom:7px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.c.name)}</span><span class="cap" style="margin-left:auto;white-space:nowrap">${fDur(x.v)}</span></div><div class="meter k1" style="margin:0"><i style="width:${x.v / mx * 100}%"></i></div></div>`).join(''), tt('ohne Dauergeräte')) : ''}
+      ${sec(tt('Ereignisse'), ev.length ? `<div class="feed">${ev.slice(0, this.ui.more ? 40 : 6).map((e) => `<div class="ev ${e.c}"><span>${esc(e.x)}</span><span class="cap">${fTime(e.t)}</span></div>`).join('')}</div>${ev.length > 6 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? tt('Weniger anzeigen') : tt('Mehr anzeigen')}</button></div>` : ''}` : `<div class="cap">${tt('Keine Ereignisse.')}</div>`)}`;
     }
   }
 
   const wstd = (x) => { const k = String(x || '').toLowerCase().replace(/^802\.11/, ''), n = { be: 7, ax: 6, ac: 5, n: 4 }[k.split(/[\s,/+]+/).pop()]; return !k ? '' : n ? `Wi-Fi ${n}` : `802.11${k}`; };
 
   /* ───────────── 8 · Steuerung ───────────── */
-  const SECT = { wifi: 'WLAN', guest: 'Gäste-WLAN QR-Code', access: 'Internetzugang', ports: 'Portfreigaben', calls: 'Rufumleitungen', dial: 'Anrufen' };
+  const SECT = () => ({ wifi: tt('WLAN'), guest: tt('Gäste-WLAN QR-Code'), access: tt('Internetzugang'), ports: tt('Portfreigaben'), calls: tt('Rufumleitungen'), dial: tt('Anrufen') });
   class Control extends Card {
-    static form = [{ name: 'sections', selector: opts(SECT, true) }];
+    static get form() { return [{ name: 'sections', selector: opts(SECT(), true) }]; }
     getCardSize() { return 10; }
-    top(t, sub) { return `<div class="hd"><div><h2>${t}</h2><div class="cap">${sub}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="Schließen">${icon('x')}</button></div>`; }
+    top(t, sub) { return `<div class="hd"><div><h2>${t}</h2><div class="cap">${sub}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="${tt('Schließen')}">${icon('x')}</button></div>`; }
     modal() {
       const armed = (id) => this.ui.arm === id, go = (id, l, q, pri = 'pri') => `<button class="btn ${armed(id) ? 'arm' : pri}" data-k="b-${id}" data-act="${id}">${armed(id) ? q : l}</button>`, bad_ = this.failNote();
-      if (this.ui.m === 'gpw') return `${this.top('Gäste-Passwort', 'Gilt für das Gäste-WLAN deiner FRITZ!Box')}${this.ui.ok ? this.note(`<b>Passwort geändert.</b> ${this.ui.ok === 'auto' ? 'Das neue Passwort steckt im QR-Code für Gäste. Er wird kurz danach aktualisiert.' : 'Verbundene Gäste müssen es neu eingeben.'}`) : `<div class="edit"><input name="gp" data-k="gp" placeholder="Neues Passwort, 8 bis 63 Zeichen" aria-label="Neues Gäste-Passwort" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="63"></div><div class="btns">${go('gpwset', 'Übernehmen', 'Wirklich ändern?')}${go('gpwauto', 'Zufällig erzeugen', 'Wirklich ersetzen?', '')}</div>${this.note('Das bisherige Passwort gilt danach nicht mehr.')}`}${bad_}`;
-      if (this.ui.m === 'dial') return `${this.top('Nummer anrufen', 'Zum Beispiel ein eigenes Telefon klingeln lassen')}<div class="edit"><label>Rufnummer, auch intern<input name="dn" data-k="dn" type="tel" placeholder="**611" autocomplete="off"></label><label>Sekunden<input name="ds" data-k="ds" type="number" inputmode="numeric" min="1" max="300" value="15"></label></div><div class="btns">${go('dialgo', this.ui.ok === 'dial' ? 'Es klingelt …' : 'Anrufen', 'Wirklich anrufen?')}</div>${this.note('Dafür muss in der FRITZ!Box die Wählhilfe eingeschaltet und ein Telefon dafür ausgewählt sein. Für Anrufe nach draußen können Kosten entstehen.')}${bad_}`;
+      if (this.ui.m === 'gpw') return `${this.top(tt('Gäste-Passwort'), tt('Gilt für das Gäste-WLAN deiner FRITZ!Box'))}${this.ui.ok ? this.note(`${tt('<b>Passwort geändert.</b> {0}', this.ui.ok === 'auto' ? tt('Das neue Passwort steckt im QR-Code für Gäste. Er wird kurz danach aktualisiert.') : tt('Verbundene Gäste müssen es neu eingeben.'))}`) : `<div class="edit"><input name="gp" data-k="gp" placeholder="${tt('Neues Passwort, 8 bis 63 Zeichen')}" aria-label="${tt('Neues Gäste-Passwort')}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="63"></div><div class="btns">${go('gpwset', tt('Übernehmen'), tt('Wirklich ändern?'))}${go('gpwauto', tt('Zufällig erzeugen'), tt('Wirklich ersetzen?'), '')}</div>${this.note(tt('Das bisherige Passwort gilt danach nicht mehr.'))}`}${bad_}`;
+      if (this.ui.m === 'dial') return `${this.top(tt('Nummer anrufen'), tt('Zum Beispiel ein eigenes Telefon klingeln lassen'))}<div class="edit"><label>${tt('Rufnummer, auch intern')}<input name="dn" data-k="dn" type="tel" placeholder="**611" autocomplete="off"></label><label>${tt('Sekunden')}<input name="ds" data-k="ds" type="number" inputmode="numeric" min="1" max="300" value="15"></label></div><div class="btns">${go('dialgo', this.ui.ok === 'dial' ? tt('Es klingelt …') : tt('Anrufen'), tt('Wirklich anrufen?'))}</div>${this.note(tt('Dafür muss in der FRITZ!Box die Wählhilfe eingeschaltet und ein Telefon dafür ausgewählt sein. Für Anrufe nach draußen können Kosten entstehen.'))}${bad_}`;
       return null;
     }
     act(a, v, el) {
@@ -1039,13 +1592,13 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       if (a === 'm') { this.fail = null; this.ui.ok = ''; this.ui.arm = null; this.ui.m = v; this.draw(); }
       else if (a === 'gpwset' || a === 'gpwauto') {
         const p = val('gp'), g = this.m.nodes.find((n) => n.r.guest_qr) || this.box;
-        if (a === 'gpwset' && (p.length < 8 || p.length > 63)) { stop('Das Passwort braucht 8 bis 63 Zeichen.'); return; }
+        if (a === 'gpwset' && (p.length < 8 || p.length > 63)) { stop(tt('Das Passwort braucht 8 bis 63 Zeichen.')); return; }
         if (this.arm(a)) srv('set_guest_wifi_password', { device_id: g.id, ...(a === 'gpwset' ? { password: p } : {}) }, a === 'gpwset' ? 'set' : 'auto'); else { this.fail = null; this.draw(); }
       } else if (a === 'dialgo') {
         const n = val('dn'), t = Number(val('ds')) || 15;
         if (this.ui.ok === 'dial') return;
-        if (!/^[+*#\d][\d\s*#/()-]*$/.test(n)) { stop('Bitte eine gültige Rufnummer eingeben.'); return; }
-        if (t < 1 || t > 300) { stop('Bitte 1 bis 300 Sekunden eingeben.'); return; }
+        if (!/^[+*#\d][\d\s*#/()-]*$/.test(n)) { stop(tt('Bitte eine gültige Rufnummer eingeben.')); return; }
+        if (t < 1 || t > 300) { stop(tt('Bitte 1 bis 300 Sekunden eingeben.')); return; }
         if (this.arm(a)) srv('dial', { device_id: this.box.id, number: n.replace(/[\s/()-]/g, ''), max_ring_seconds: t }, 'dial'); else { this.fail = null; this.draw(); }
       } else super.act(a, v, el);
     }
@@ -1054,19 +1607,19 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const of = (role) => nodes.flatMap((n) => n.all.filter((e) => e.role === role && S[e.id]).map((e) => ({ id: e.id, a: S[e.id].attributes, s: S[e.id], node: n })));
       const short = (x) => { const f = x.a.friendly_name || x.id; return f.startsWith(x.node.name) ? f.slice(x.node.name.length).trim() || f : f; }, grid = (a, row) => a.length ? `<div class="tgs ${row ? 'w' : ''}">${a.join('')}</div>` : '';
       const W = of('wifi'), multi = new Set(W.map((x) => x.node.id)).size > 1, wifi = show('wifi') ? W.map((x) => this.toggle(x.id, short(x), multi ? x.node.name : wstd(x.a.standard), 'wifi')) : [];
-      const det = W.length && show('wifi') ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="wd">${icon('info')}${this.ui.wd ? 'WLAN-Details ausblenden' : 'WLAN-Details'}</button></div>${this.ui.wd ? `<div class="devs" style="margin-top:14px">${W.map((x) => `<div class="dev" data-k="w-${x.id}"><span class="m"><b>${esc(short(x))}</b><span class="cap wr">${[multi && esc(x.node.name), wstd(x.a.standard) || 'Funkstandard unbekannt', x.a.bssid && `BSSID ${esc(x.a.bssid)}`, `MAC-Filter ${x.a.mac_address_control === true ? 'aktiv' : x.a.mac_address_control === false ? 'aus' : 'unbekannt'}`].filter(Boolean).join('<br>')}</span></span></div>`).join('')}</div>` : ''}` : '';
+      const det = W.length && show('wifi') ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="wd">${icon('info')}${this.ui.wd ? tt('WLAN-Details ausblenden') : tt('WLAN-Details')}</button></div>${this.ui.wd ? `<div class="devs" style="margin-top:14px">${W.map((x) => `<div class="dev" data-k="w-${x.id}"><span class="m"><b>${esc(short(x))}</b><span class="cap wr">${[multi && esc(x.node.name), wstd(x.a.standard) || tt('Funkstandard unbekannt'), x.a.bssid && `BSSID ${esc(x.a.bssid)}`, `${tt('MAC-Filter {0}', x.a.mac_address_control === true ? tt('aktiv') : x.a.mac_address_control === false ? tt('aus') : tt('unbekannt'))}`].filter(Boolean).join(`<br>`)}</span></span></div>`).join('')}</div>` : ''}` : '';
       const qr = show('guest') ? of('guest_qr')[0] : null, pic = qr && !bad(qr.s.state) && qr.a.entity_picture;
       const cl = clientList(this.hass, this.m).filter((c) => c.r.internet_access), locked = cl.filter((c) => c.access === 'off'), q = (this.ui.q || '').toLowerCase().trim();
       const vis = q ? cl.filter((c) => c.name.toLowerCase().includes(q)) : this.ui.more ? cl : [...locked, ...cl.filter((c) => c.access !== 'off')].slice(0, 4);
-      const acc = show('access') && cl.length ? sec('Internetzugang', `${cl.length > 4 ? '<input type="search" placeholder="Gerät suchen" aria-label="Gerät suchen" style="margin:0 0 14px">' : ''}${grid(vis.map((c) => this.toggle(c.r.internet_access, c.name, '', 'user', 'rw')), 1)}${!q && cl.length > 4 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? 'Weniger anzeigen' : `Alle ${cl.length} anzeigen`}</button></div>` : ''}`, locked.length ? plural(locked.length, 'Gerät gesperrt', 'Geräte gesperrt') : 'niemand gesperrt') : '';
+      const acc = show('access') && cl.length ? sec(tt('Internetzugang'), `${cl.length > 4 ? `<input type="search" placeholder="${tt('Gerät suchen')}" aria-label="${tt('Gerät suchen')}" style="margin:0 0 14px">` : ''}${grid(vis.map((c) => this.toggle(c.r.internet_access, c.name, '', 'user', 'rw')), 1)}${!q && cl.length > 4 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? tt('Weniger anzeigen') : `${tt('Alle {0} anzeigen', cl.length)}`}</button></div>` : ''}`, locked.length ? plural(locked.length, tt('Gerät gesperrt'), tt('Geräte gesperrt')) : tt('niemand gesperrt')) : '';
       const names = new Map(clientList(this.hass, this.m).map((c) => [c.ip, c.name])), host = (ip) => names.has(ip) ? `${names.get(ip)} (${ip})` : ip;
       const ports = show('ports') ? of('port').map((x) => this.toggle(x.id, x.a.description || short(x), `${x.a.protocol || ''} ${x.a.external_port ?? '?'} → ${x.a.internal_ip ? `${host(x.a.internal_ip)}:` : ''}${x.a.internal_port ?? '?'}`.trim(), 'port', 'rw')) : [];
-      const calls = show('calls') ? of('deflection').map((x) => this.toggle(x.id, x.a.number ? `Anrufe an ${x.a.number}` : short(x), x.a.deflection_to_number ? `an ${x.a.deflection_to_number}` : '', 'phone', 'rw')) : [];
-      const pw = show('guest') && this.admin && this.hass.services?.fritz?.set_guest_wifi_password && W.some((x) => /guest|gast/i.test(`${x.id} ${this.hass.entities[x.id]?.translation_key || ''}`)) ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="m" data-v="gpw">${icon('wifi')}Gäste-Passwort ändern</button></div>` : '';
-      const dial = show('dial') && this.hass.services?.fritz?.dial ? sec('Telefon', `<div class="cap">Die FRITZ!Box ruft eine Nummer an und legt nach der gewählten Zeit auf.</div><div class="btns" style="margin-top:14px"><button class="btn" data-act="m" data-v="dial">${icon('phone')}Nummer anrufen</button></div>`) : '';
-      const guest = pic ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="qr">${icon('eye')}${this.ui.qr ? 'QR-Code ausblenden' : 'QR-Code für Gäste'}</button></div>${this.ui.qr ? `<img class="qr" alt="QR-Code für das Gäste-WLAN" src="${esc(this.hass.hassUrl ? this.hass.hassUrl(pic) : pic)}">` : ''}` : '';
-      const body = `${wifi.length || guest || pw ? `<div>${grid(wifi)}${det}${guest}${pw}</div>` : ''}${acc}${sec('Portfreigaben', grid(ports, 1))}${sec('Rufumleitungen', grid(calls, 1))}${dial}`;
-      return this.head('Steuerung') + this.failNote() + (body || '<div class="empty">Keine schaltbaren Entitäten gefunden.</div>');
+      const calls = show('calls') ? of('deflection').map((x) => this.toggle(x.id, x.a.number ? `${tt('Anrufe an {0}', x.a.number)}` : short(x), x.a.deflection_to_number ? `${tt('an {0}', x.a.deflection_to_number)}` : '', 'phone', 'rw')) : [];
+      const pw = show('guest') && this.admin && this.hass.services?.fritz?.set_guest_wifi_password && W.some((x) => /guest|gast/i.test(`${x.id} ${this.hass.entities[x.id]?.translation_key || ''}`)) ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="m" data-v="gpw">${icon('wifi')}${tt('Gäste-Passwort ändern')}</button></div>` : '';
+      const dial = show('dial') && this.hass.services?.fritz?.dial ? sec(tt('Telefon'), `<div class="cap">${tt('Die FRITZ!Box ruft eine Nummer an und legt nach der gewählten Zeit auf.')}</div><div class="btns" style="margin-top:14px"><button class="btn" data-act="m" data-v="dial">${icon('phone')}${tt('Nummer anrufen')}</button></div>`) : '';
+      const guest = pic ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="qr">${icon('eye')}${this.ui.qr ? tt('QR-Code ausblenden') : tt('QR-Code für Gäste')}</button></div>${this.ui.qr ? `<img class="qr" alt="${tt('QR-Code für das Gäste-WLAN')}" src="${esc(this.hass.hassUrl ? this.hass.hassUrl(pic) : pic)}">` : ''}` : '';
+      const body = `${wifi.length || guest || pw ? `<div>${grid(wifi)}${det}${guest}${pw}</div>` : ''}${acc}${sec(tt('Portfreigaben'), grid(ports, 1))}${sec(tt('Rufumleitungen'), grid(calls, 1))}${dial}`;
+      return this.head(tt('Steuerung')) + this.failNote() + (body || `<div class="empty">${tt('Keine schaltbaren Entitäten gefunden.')}</div>`);
     }
   }
 
@@ -1074,11 +1627,11 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
   class System extends Card {
     html() {
       const nodes = this.cfg.box ? [this.box] : this.m.nodes, on = clientList(this.hass, this.m).filter((c) => c.online), upd = nodes.filter((n) => this.st('update', n)?.state === 'on').length;
-      return `${this.head('Box und Repeater', upd ? pill('warn', plural(upd, 'Update', 'Updates')) : nodes.some((n) => !bad(this.st('update', n)?.state)) ? pill('good', 'Aktuell') : '')}${nodes.map((n) => {
+      return `${this.head(tt('Box und Repeater'), upd ? pill('warn', plural(upd, tt('Update'), tt('Updates'))) : nodes.some((n) => !bad(this.st('update', n)?.state)) ? pill('good', tt('Aktuell')) : '')}${nodes.map((n) => {
         const u = this.st('update', n), T = num(this.st('cpu_temperature', n)), b = this.st('device_uptime', n), c = on.filter((x) => x.ap === n.name), up = mesh.v?.up[n.name], ch = mesh.v?.chans[n.name], url = /^https?:\/\//.test(n.dev?.configuration_url || '') ? n.dev.configuration_url : '', v = esc(u?.attributes.installed_version || n.dev?.sw_version);
         return `<div class="unit" data-k="${esc(n.id)}"><div class="t">${icon('box')}<div><b>${esc(n.name)}</b>${n.dev?.model && n.dev.model !== n.name ? `<div class="cap">${esc(n.dev.model)}</div>` : ''}</div></div>
-        <div class="tiles">${tile('FRITZ!OS', v, u?.state === 'on' ? `${esc(u.attributes.latest_version || 'Update')} verfügbar` : '')}${T != null ? tile('CPU', `${nf(T)} ${esc(this.st('cpu_temperature', n).attributes.unit_of_measurement || '°C')}`) : ''}${b && !bad(b.state) ? tile('Läuft seit', fDur(since(b.state))) : ''}${c.length ? tile('Verbunden', plural(c.length, 'Gerät', 'Geräte')) : ''}${up ? tile('Angebunden über', up.lan ? 'LAN' : up.band || 'WLAN', [esc(up.to), up.rate && fRate(up.rate), up.sig != null && `${nf(up.sig)} dBm`].filter(Boolean).join(' · ')) : ''}${ch ? tile('WLAN-Kanäle', Object.entries(ch).map(([b, k]) => `${k}`).join(' / '), Object.keys(ch).join(' / ')) : ''}</div>
-        <div class="btns">${u?.state === 'on' ? `<button class="btn" data-act="more" data-v="${n.r.update}">${icon('down')}Update ansehen</button>` : ''}${this.armBtn(n.r.reboot, 'power', 'Neu starten', 'Jetzt neu starten?')}${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon('out')}Oberfläche</a>` : ''}</div></div>`;
+        <div class="tiles">${tile('FRITZ!OS', v, u?.state === 'on' ? `${tt('{0} verfügbar', esc(u.attributes.latest_version || tt('Update')))}` : '')}${T != null ? tile('CPU', `${nf(T)} ${esc(this.st('cpu_temperature', n).attributes.unit_of_measurement || '°C')}`) : ''}${b && !bad(b.state) ? tile(tt('Läuft seit'), fDur(since(b.state))) : ''}${c.length ? tile(tt('Verbunden'), plural(c.length, tt('Gerät'), tt('Geräte'))) : ''}${up ? tile(tt('Angebunden über'), up.lan ? 'LAN' : up.band || tt('WLAN'), [esc(up.to), up.rate && fRate(up.rate), up.sig != null && `${nf(up.sig)} dBm`].filter(Boolean).join(' · ')) : ''}${ch ? tile(tt('WLAN-Kanäle'), Object.entries(ch).map(([b, k]) => `${k}`).join(' / '), Object.keys(ch).join(' / ')) : ''}</div>
+        <div class="btns">${u?.state === 'on' ? `<button class="btn" data-act="more" data-v="${n.r.update}">${icon('down')}${tt('Update ansehen')}</button>` : ''}${this.armBtn(n.r.reboot, 'power', tt('Neu starten'), tt('Jetzt neu starten?'))}${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon('out')}${tt('Oberfläche')}</a>` : ''}</div></div>`;
       }).join('')}${this.failNote()}`;
     }
   }
@@ -1091,7 +1644,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     async load() {
       const off = clientList(this.hass, this.m).filter((c) => !c.online), t1 = Date.now(), t0 = t1 - 90 * DAY;
       const [reg, labels, h] = await Promise.all([this.hass.callWS({ type: 'config/entity_registry/list' }), this.hass.callWS({ type: 'config/label_registry/list' }).catch(() => []), history(this.hass, off.map((c) => c.tracker), t0, t1).catch(() => ({}))]);
-      knownLabel = labels.find((l) => l.name === KNOWN)?.label_id || knownLabel; fixedLabel = labels.find((l) => l.name === FIXED)?.label_id || fixedLabel;
+      knownLabel = labels.find((l) => variants('Bekannt').includes(l.name))?.label_id || knownLabel; fixedLabel = labels.find((l) => variants('Feste IP').includes(l.name))?.label_id || fixedLabel;
       const last = {}; let from = t1;
       for (const c of off) { const r = h[c.tracker] || []; if (r.length) from = Math.min(from, r[0].t); let t = null; r.forEach((x, i) => { if (x.s === 'home') t = r[i + 1]?.t ?? t1; }); last[c.key] = t; }
       return { reg: reg.filter((e) => e.platform === 'fritz'), foreign: new Set(reg.filter((e) => e.platform !== 'fritz' && e.device_id).map((e) => e.device_id)), last, from };
@@ -1106,7 +1659,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     async bulk(id, items, fn) {
       if (this.ui.prog || !this.arm(id)) { this.draw(); return; }
       this.fail = null; this.ui.res = null; let ok = 0; const bad_ = [];
-      for (const it of items) { this.ui.prog = `${ok + bad_.length + 1} von ${items.length}`; this.draw(); try { await fn(it); ok++; } catch (e) { bad_.push(e?.message || String(e)); } }
+      for (const it of items) { this.ui.prog = `${tt('{0} von {1}', ok + bad_.length + 1, items.length)}`; this.draw(); try { await fn(it); ok++; } catch (e) { bad_.push(e?.message || String(e)); } }
       this.ui.prog = null; this.ui.res = { id, ok, n: items.length, err: bad_[0] }; this.pick.clear(); this.loaded = 0; this.busy = false; this.draw(); this.maybeLoad(true);
     }
     act(a, v, el) {
@@ -1130,30 +1683,30 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     }
     go(id, label, ask, n, pri = '') { const p = this.ui.prog; return `<button class="btn ${this.ui.arm === id ? 'arm' : pri}" data-k="go-${id}" data-act="${id}" ${!n || p ? 'disabled' : ''}>${this.ui.arm === id ? ask : label}</button>`; }
     clean() {
-      if (!this.data) return this.wait('Entitäten werden geprüft …');
-      if (!this.admin) return this.note('Aufräumen können nur Benutzer mit Administratorrechten.');
+      if (!this.data) return this.wait(tt('Entitäten werden geprüft …'));
+      if (!this.admin) return this.note(tt('Aufräumen können nur Benutzer mit Administratorrechten.'));
       const L = this.staleList(), P = L.filter((c) => this.pick.has(c.key)).length, O = this.orphans(), Q = this.sensors(), D = Object.values(this.hass.devices || {}).filter((d) => d.disabled_by === 'user' && d.model === TRACKED), url = this.box.dev?.configuration_url, R = this.ui.res;
-      const N = { off: ['Gerät', 'Geräte', 'deaktiviert'], orph: ['Entität', 'Entitäten', 'gelöscht'], sens: ['Sensor', 'Sensoren', 'eingeschaltet'] };
-      return `${this.ui.prog ? this.note(`<b>In Arbeit:</b> ${this.ui.prog}`) : R ? this.note(`<b>${plural(R.ok, N[R.id][0], N[R.id][1])} ${N[R.id][2]}.</b>${R.ok < R.n ? ` ${R.n - R.ok} nicht: ${esc(R.err)}` : ''}${R.id === 'sens' && R.ok ? ' Home Assistant lädt die Integration in etwa 30 Sekunden neu.' : ''}`) : ''}
-      ${sec('Lange nicht gesehen', `${this.chips('stale', this.ui.stale, [['7', '7 Tage'], ['30', '30 Tage'], ['90', '90 Tage']])}
-        ${L.length ? `<div class="devs" style="margin-top:14px">${L.map((c) => `<button class="dev" data-k="p-${esc(c.key)}" role="checkbox" aria-checked="${this.pick.has(c.key)}" data-act="pick" data-v="${esc(c.key)}"><span class="chk">${icon('tick')}</span><span class="m"><b>${esc(c.name)}</b><span class="cap wr">${esc(c.seen ? `zuletzt vor ${fDur(Date.now() - c.seen)}` : `kein Kontakt in den aufgezeichneten ${plural(Math.max(1, Math.floor((Date.now() - this.data.from) / DAY)), 'Tag', 'Tagen')}`)}${this.who(c).maker ? ` · ${esc(this.who(c).maker)}` : ''}</span></span></button>`).join('')}</div>
-        <div class="btns" style="margin-top:16px">${this.go('off', P ? `${plural(P, 'Gerät', 'Geräte')} deaktivieren` : 'Deaktivieren', `${plural(P, 'Gerät', 'Geräte')} wirklich deaktivieren?`, P, 'pri')}<button class="btn" data-act="pickall">${P === L.length ? 'Keine auswählen' : 'Alle auswählen'}</button></div>` : '<div class="cap" style="margin-top:14px">Kein Gerät ist so lange offline.</div>'}
-        ${this.note(`<b>Deaktivieren lässt sich rückgängig machen.</b> Das Gerät und seine Entitäten verschwinden aus Home Assistant. Endgültig löschst du es in der FRITZ!Box unter Heimnetz → Netzwerk. Home Assistant entfernt es danach von selbst.${/^https?:/.test(url || '') ? ` <a href="${esc(url)}" target="_blank" rel="noreferrer noopener" style="color:var(--ac)">FRITZ!Box öffnen</a>` : ''}`)}`, L.length ? plural(L.length, 'Gerät', 'Geräte') : '')}
-      ${sec('Verwaiste Entitäten', !O.list.length ? '<div class="cap">Keine gefunden.</div>' : !O.safe ? this.note(`${plural(O.list.length, 'Entität ist', 'Entitäten sind')} gerade ohne Daten. Das sieht nach einer Störung der Integration aus, deshalb ist Löschen gesperrt.`) : `<div class="cap">Die Integration liefert sie nicht mehr. Einstellungen dieser Entitäten gehen beim Löschen verloren.</div><ul style="margin-top:10px">${O.list.slice(0, 8).map((e) => `<li>${esc(this.hass.states[e.entity_id]?.attributes.friendly_name || e.entity_id)}<div class="cap" style="overflow-wrap:anywhere">${esc(e.entity_id)}</div></li>`).join('')}</ul>${O.list.length > 8 ? `<div class="cap">und ${O.list.length - 8} weitere</div>` : ''}<div class="btns" style="margin-top:16px">${this.go('orph', `${plural(O.list.length, 'Entität', 'Entitäten')} löschen`, 'Endgültig löschen?', O.list.length)}</div>`)}
-      ${Q.length ? sec('Sensoren für die Analyse', `<div class="cap">Signalstärke, Linkrate und Leitungswerte sind ab Werk ausgeschaltet. Ohne sie kann die Analyse nur Aussetzer bewerten. Mehr Sensoren bedeuten auch mehr Daten in der Datenbank.</div><div class="btns" style="margin-top:16px">${this.go('sens', `${plural(Q.length, 'Sensor', 'Sensoren')} einschalten`, `${Q.length} jetzt einschalten?`, Q.length)}</div>`) : ''}
-      ${D.length ? sec('Deaktivierte Geräte', `<div class="devs">${D.map((d) => `<div class="dev" data-k="x-${esc(d.id)}"><span class="m"><b>${esc(d.name_by_user || d.name)}</b><span class="cap">deaktiviert</span></span><button class="btn" data-act="back" data-v="${esc(d.id)}">Zurückholen</button></div>`).join('')}</div>`, String(D.length)) : ''}`;
+      const N = { off: [tt('Gerät'), tt('Geräte'), tt('deaktiviert')], orph: [tt('Entität'), tt('Entitäten'), tt('gelöscht')], sens: [tt('Sensor'), tt('Sensoren'), tt('eingeschaltet')] };
+      return `${this.ui.prog ? this.note(`${tt('<b>In Arbeit:</b> {0}', this.ui.prog)}`) : R ? this.note(`<b>${plural(R.ok, N[R.id][0], N[R.id][1])} ${N[R.id][2]}.</b>${R.ok < R.n ? ` ${tt('{0} nicht: {1}', R.n - R.ok, esc(R.err))}` : ''}${R.id === 'sens' && R.ok ? tt(' Home Assistant lädt die Integration in etwa 30 Sekunden neu.') : ''}`) : ''}
+      ${sec(tt('Lange nicht gesehen'), `${this.chips('stale', this.ui.stale, [['7', tt('7 Tage')], ['30', tt('30 Tage')], ['90', tt('90 Tage')]])}
+        ${L.length ? `<div class="devs" style="margin-top:14px">${L.map((c) => `<button class="dev" data-k="p-${esc(c.key)}" role="checkbox" aria-checked="${this.pick.has(c.key)}" data-act="pick" data-v="${esc(c.key)}"><span class="chk">${icon('tick')}</span><span class="m"><b>${esc(c.name)}</b><span class="cap wr">${esc(c.seen ? `${tt('zuletzt vor {0}', fDur(Date.now() - c.seen))}` : `${tt('kein Kontakt in den aufgezeichneten {0}', plural(Math.max(1, Math.floor((Date.now() - this.data.from) / DAY)), tt('Tag'), tt('Tagen')))}`)}${this.who(c).maker ? ` · ${esc(this.who(c).maker)}` : ''}</span></span></button>`).join('')}</div>
+        <div class="btns" style="margin-top:16px">${this.go('off', P ? `${tt('{0} deaktivieren', plural(P, tt('Gerät'), tt('Geräte')))}` : tt('Deaktivieren'), `${tt('{0} wirklich deaktivieren?', plural(P, tt('Gerät'), tt('Geräte')))}`, P, 'pri')}<button class="btn" data-act="pickall">${P === L.length ? tt('Keine auswählen') : tt('Alle auswählen')}</button></div>` : `<div class="cap" style="margin-top:14px">${tt('Kein Gerät ist so lange offline.')}</div>`}
+        ${this.note(`${tt('<b>Deaktivieren lässt sich rückgängig machen.</b> Das Gerät und seine Entitäten verschwinden aus Home Assistant. Endgültig löschst du es in der FRITZ!Box unter Heimnetz → Netzwerk. Home Assistant entfernt es danach von selbst.')}${/^https?:/.test(url || '') ? ` <a href="${esc(url)}" target="_blank" rel="noreferrer noopener" style="color:var(--ac)">${tt('FRITZ!Box öffnen')}</a>` : ''}`)}`, L.length ? plural(L.length, tt('Gerät'), tt('Geräte')) : '')}
+      ${sec(tt('Verwaiste Entitäten'), !O.list.length ? `<div class="cap">${tt('Keine gefunden.')}</div>` : !O.safe ? this.note(`${tt('{0} gerade ohne Daten. Das sieht nach einer Störung der Integration aus, deshalb ist Löschen gesperrt.', plural(O.list.length, tt('Entität ist'), tt('Entitäten sind')))}`) : `<div class="cap">${tt('Die Integration liefert sie nicht mehr. Einstellungen dieser Entitäten gehen beim Löschen verloren.')}</div><ul style="margin-top:10px">${O.list.slice(0, 8).map((e) => `<li>${esc(this.hass.states[e.entity_id]?.attributes.friendly_name || e.entity_id)}<div class="cap" style="overflow-wrap:anywhere">${esc(e.entity_id)}</div></li>`).join('')}</ul>${O.list.length > 8 ? `<div class="cap">${tt('und {0} weitere', O.list.length - 8)}</div>` : ''}<div class="btns" style="margin-top:16px">${this.go('orph', `${tt('{0} löschen', plural(O.list.length, tt('Entität'), tt('Entitäten')))}`, tt('Endgültig löschen?'), O.list.length)}</div>`)}
+      ${Q.length ? sec(tt('Sensoren für die Analyse'), `<div class="cap">${tt('Signalstärke, Linkrate und Leitungswerte sind ab Werk ausgeschaltet. Ohne sie kann die Analyse nur Aussetzer bewerten. Mehr Sensoren bedeuten auch mehr Daten in der Datenbank.')}</div><div class="btns" style="margin-top:16px">${this.go('sens', `${tt('{0} einschalten', plural(Q.length, tt('Sensor'), tt('Sensoren')))}`, `${tt('{0} jetzt einschalten?', Q.length)}`, Q.length)}</div>`) : ''}
+      ${D.length ? sec(tt('Deaktivierte Geräte'), `<div class="devs">${D.map((d) => `<div class="dev" data-k="x-${esc(d.id)}"><span class="m"><b>${esc(d.name_by_user || d.name)}</b><span class="cap">${tt('deaktiviert')}</span></span><button class="btn" data-act="back" data-v="${esc(d.id)}">${tt('Zurückholen')}</button></div>`).join('')}</div>`, String(D.length)) : ''}`;
     }
     html() {
       const all = clientList(this.hass, this.m).map((c) => ({ ...c, i: this.who(c), seen: c.online ? Date.now() : this.lastSeen(c) })), un = all.filter((c) => c.i.unclear), t = this.ui.tab, q = (this.ui.q || '').toLowerCase().trim();
-      if (!all.length) return this.head('Geräteverwaltung') + '<div class="empty">Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.</div>';
-      const when = (c) => c.online ? `Online${c.ap !== UNKNOWN_AP ? ` über ${c.ap}` : ''}` : c.seen ? `Zuletzt vor ${fDur(Date.now() - c.seen)}${c.ap !== UNKNOWN_AP ? ` über ${c.ap}` : ''}` : 'Offline';
+      if (!all.length) return this.head(tt('Geräteverwaltung')) + `<div class="empty">${tt('Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.')}</div>`;
+      const when = (c) => c.online ? `${tt('Online')}${c.ap !== UNKNOWN_AP ? ` ${tt('über {0}', c.ap)}` : ''}` : c.seen ? `${tt('Zuletzt vor {0}', fDur(Date.now() - c.seen))}${c.ap !== UNKNOWN_AP ? ` ${tt('über {0}', c.ap)}` : ''}` : tt('Offline');
       const row = (c) => `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}"><span class="tagq ${c.i.unclear ? '' : 'k'}">${icon(c.i.unclear ? 'help' : glyph(c, c.i))}</span><span class="m"><b>${esc(c.name)}</b><span class="cap wr">${esc(idText(c.i, c.name))}</span><span class="cap wr">${esc(when(c))}</span></span></button>`;
-      const sort = { name: (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }), maker: (a, b) => (a.i.maker || 'zzz').localeCompare(b.i.maker || 'zzz', 'de') || a.name.localeCompare(b.name, 'de'), seen: (a, b) => (b.seen || 0) - (a.seen || 0) }[this.ui.sort];
+      const sort = { name: (a, b) => a.name.localeCompare(b.name, LOC, { numeric: true }), maker: (a, b) => (a.i.maker || 'zzz').localeCompare(b.i.maker || 'zzz', LOC) || a.name.localeCompare(b.name, LOC), seen: (a, b) => (b.seen || 0) - (a.seen || 0) }[this.ui.sort];
       const L = (t === 'unclear' ? un : all).filter((c) => !q || [c.name, c.host, c.ip, c.mac, c.i.maker, c.i.hint, c.ap].join(' ').toLowerCase().includes(q)).sort(t === 'unclear' ? (a, b) => b.online - a.online || (b.seen || 0) - (a.seen || 0) : sort);
       const list = (x, n) => `<div class="devs" style="margin-top:18px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${x.slice(0, n).map(row).join('')}</div>`;
-      const body = t === 'clean' ? this.clean() : t === 'unclear' ? (un.length ? `<div class="cap">Namen ohne Aussage oder neu im Netz. Tippe ein Gerät an, um Hersteller, Zeiten und Zugangspunkte zu sehen. Benennst du es um oder markierst es als bekannt, verschwindet es hier.</div>${list(L, 1e9)}` : this.fd([{ l: 'good', t: 'Alle Geräte sind zugeordnet', d: 'Neue oder namenlose Geräte tauchen hier automatisch auf.' }]))
-        : `<input type="search" placeholder="Name, Hersteller, IP oder MAC" aria-label="Geräte suchen" style="margin:0 0 12px">${this.seg('sort', this.ui.sort, { name: 'Name', maker: 'Hersteller', seen: 'Zuletzt' })}${list(L, this.ui.more || q ? 1e9 : 12)}${!q && L.length > 12 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? 'Weniger anzeigen' : `Alle ${L.length} anzeigen`}</button></div>` : ''}${L.length ? '' : '<div class="empty">Kein Gerät passt zur Suche.</div>'}`;
-      return `${this.head('Geräteverwaltung', '', `${plural(all.length, 'Gerät', 'Geräte')} im Netz, ${nf(un.length)} noch unklar`)}<div style="margin-bottom:22px">${this.chips('tab', t, [['unclear', 'Unklar', un.length], ['all', 'Alle', all.length], ['clean', 'Aufräumen']])}</div>${body}${t === 'clean' ? this.failNote() : ''}`;
+      const body = t === 'clean' ? this.clean() : t === 'unclear' ? (un.length ? `<div class="cap">${tt('Namen ohne Aussage oder neu im Netz. Tippe ein Gerät an, um Hersteller, Zeiten und Zugangspunkte zu sehen. Benennst du es um oder markierst es als bekannt, verschwindet es hier.')}</div>${list(L, 1e9)}` : this.fd([{ l: 'good', t: tt('Alle Geräte sind zugeordnet'), d: tt('Neue oder namenlose Geräte tauchen hier automatisch auf.') }]))
+        : `<input type="search" placeholder="${tt('Name, Hersteller, IP oder MAC')}" aria-label="${tt('Geräte suchen')}" style="margin:0 0 12px">${this.seg('sort', this.ui.sort, { name: tt('Name'), maker: tt('Hersteller'), seen: tt('Zuletzt') })}${list(L, this.ui.more || q ? 1e9 : 12)}${!q && L.length > 12 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? tt('Weniger anzeigen') : `${tt('Alle {0} anzeigen', L.length)}`}</button></div>` : ''}${L.length ? '' : `<div class="empty">${tt('Kein Gerät passt zur Suche.')}</div>`}`;
+      return `${this.head(tt('Geräteverwaltung'), '', `${tt('{0} im Netz, {1} noch unklar', plural(all.length, tt('Gerät'), tt('Geräte')), nf(un.length))}`)}<div style="margin-bottom:22px">${this.chips('tab', t, [['unclear', tt('Unklar'), un.length], ['all', tt('Alle'), all.length], ['clean', tt('Aufräumen')]])}</div>${body}${t === 'clean' ? this.failNote() : ''}`;
     }
   }
 
@@ -1166,7 +1719,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const name = (m ? line.replace(m[1].includes('.') ? m[1] : m[0], ' ') : line).replace(/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/gi, ' ').replace(/[\t;,|]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s:=\-–]+|[\s:=\-–]+$/g, '').slice(0, 60);
       if (!m) { if (name) prev = name; continue; }
       const ip = m[1].includes('.') ? m[1] : `${home}.${m[1]}`, q = ip.split('.').map(Number);
-      if (q.every((x) => x <= 255) && q[3] >= 1 && q[3] <= 254) out[ip] = name || prev || 'Fest vergeben';
+      if (q.every((x) => x <= 255) && q[3] >= 1 && q[3] <= 254) out[ip] = name || prev || tt('Fest vergeben');
       prev = '';
     }
     return out;
@@ -1174,7 +1727,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
 
   /* ───────────── 11 · IP-Adressen ───────────── */
   class Ips extends Card {
-    static form = [{ name: 'dhcp_start', selector: num_(1, 254) }, { name: 'dhcp_end', selector: num_(1, 254) }, { name: 'reserved', selector: { object: {} } }];
+    static get form() { return [{ name: 'dhcp_start', selector: num_(1, 254) }, { name: 'dhcp_end', selector: num_(1, 254) }, { name: 'reserved', selector: { object: {} } }]; }
     get vendors() { return true; }
     init() { this.ui.f ??= 'all'; }
     getCardSize() { return 16; }
@@ -1208,22 +1761,22 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       home ??= [...M].sort((a, b) => b[1].size - a[1].size)[0]?.[0] || '192.168.178';
       if (!M.has(home)) M.set(home, new Map());
       const R = { ...(book.v?.res || {}) }, own = this.cfg.reserved; if (own && typeof own === 'object') for (const [k, v] of Object.entries(own)) R[split(k) ? k : `${home}.${k}`] = v;
-      for (const [ip, v] of Object.entries(R)) { pinned.add(ip); const m = split(ip); if (m && !M.get(m[1])?.has(+m[2])) put(ip, { t: 'res', name: String(v || 'Reserviert'), online: null }); }
+      for (const [ip, v] of Object.entries(R)) { pinned.add(ip); const m = split(ip); if (m && !M.get(m[1])?.has(+m[2])) put(ip, { t: 'res', name: String(v || tt('Reserviert')), online: null }); }
       // Kennt die Karte die Adresse der Box nicht, gilt .1 als belegt, damit sie nie als frei vorgeschlagen wird
-      if (![...M.get(home).values()].some((l) => l.some((e) => e.t === 'box')) && !M.get(home).has(1)) put(`${home}.1`, { t: 'box', name: 'FRITZ!Box (angenommen)', online: true });
+      if (![...M.get(home).values()].some((l) => l.some((e) => e.t === 'box')) && !M.get(home).has(1)) put(`${home}.1`, { t: 'box', name: tt('FRITZ!Box (angenommen)'), online: true });
       return { M, home, lost, pinned };
     }
     // Fenster: Adresse eintragen, mehrere übernehmen, DHCP-Bereich
     modal() {
-      const top = (t, sub) => `<div class="hd"><div><h2>${t}</h2><div class="cap">${sub}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="Schließen">${icon('x')}</button></div>`;
-      if (this.ui.m === 'dhcp') { const R = this.range(); return `${top('DHCP-Bereich', 'Ändert nur die Anzeige, nicht die FRITZ!Box')}${R.cfg ? this.note('Der Bereich ist im Editor dieser Karte festgelegt. Lösche ihn dort, um ihn hier zu ändern.') : `<div class="edit"><label>Von (letzte Zahl)<input name="da" type="number" inputmode="numeric" min="1" max="254" value="${R.a}"></label><label>Bis (letzte Zahl)<input name="db" type="number" inputmode="numeric" min="1" max="254" value="${R.b}"></label></div><div class="btns"><button class="btn pri" data-act="dhcpsave">Speichern</button></div>`}${this.note('Den echten Bereich zeigt die FRITZ!Box unter Heimnetz → Netzwerk → Netzwerkeinstellungen in den erweiterten Einstellungen bei IPv4.')}${this.failNote()}`; }
-      if (this.ui.m === 'bulk') return `${top('Feste IPs eintragen', 'Eine Adresse pro Zeile')}<div class="edit"><textarea name="bulk" data-k="bulk" placeholder="192.168.178.50 Drucker Büro&#10;.51 Kamera Garage" aria-label="Adressen und Namen"></textarea></div><div class="btns"><button class="btn pri" data-act="bulksave">Übernehmen</button></div>${this.note('Du kannst die Liste aus der FRITZ!Box unter Heimnetz → Netzwerk kopieren und hier einfügen. MAC-Adressen werden dabei übersprungen. Kontrolliere danach die Namen.')}${this.failNote()}`;
+      const top = (t, sub) => `<div class="hd"><div><h2>${t}</h2><div class="cap">${sub}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="${tt('Schließen')}">${icon('x')}</button></div>`;
+      if (this.ui.m === 'dhcp') { const R = this.range(); return `${top(tt('DHCP-Bereich'), tt('Ändert nur die Anzeige, nicht die FRITZ!Box'))}${R.cfg ? this.note(tt('Der Bereich ist im Editor dieser Karte festgelegt. Lösche ihn dort, um ihn hier zu ändern.')) : `<div class="edit"><label>${tt('Von (letzte Zahl)')}<input name="da" type="number" inputmode="numeric" min="1" max="254" value="${R.a}"></label><label>${tt('Bis (letzte Zahl)')}<input name="db" type="number" inputmode="numeric" min="1" max="254" value="${R.b}"></label></div><div class="btns"><button class="btn pri" data-act="dhcpsave">${tt('Speichern')}</button></div>`}${this.note(tt('Den echten Bereich zeigt die FRITZ!Box unter Heimnetz → Netzwerk → Netzwerkeinstellungen in den erweiterten Einstellungen bei IPv4.'))}${this.failNote()}`; }
+      if (this.ui.m === 'bulk') return `${top(tt('Feste IPs eintragen'), tt('Eine Adresse pro Zeile'))}<div class="edit"><textarea name="bulk" data-k="bulk" placeholder="${tt('192.168.178.50 Drucker Büro&#10;.51 Kamera Garage')}" aria-label="${tt('Adressen und Namen')}"></textarea></div><div class="btns"><button class="btn pri" data-act="bulksave">${tt('Übernehmen')}</button></div>${this.note(tt('Du kannst die Liste aus der FRITZ!Box unter Heimnetz → Netzwerk kopieren und hier einfügen. MAC-Adressen werden dabei übersprungen. Kontrolliere danach die Namen.'))}${this.failNote()}`;
       const o = Number(this.ui.cell); if (!o) return null;
       const { M, home, lost, pinned } = this.nets(), net = M.has(this.ui.net) ? this.ui.net : home, ip = `${net}.${o}`, l = M.get(net).get(o), R = this.range(), inD = net === home && o >= R.a && o <= R.b;
-      if (l) return `${top(ip, esc(l.map((e) => e.name).join(', ')))}<div class="devs">${l.map((e) => e.c ? this.dev(e.c, e.online ? 'online' : 'offline', '') : `<div class="dev"><span class="m"><b>${esc(e.name)}</b><span class="cap wr">${e.t === 'box' ? 'FRITZ!Box oder Repeater' : e.t === 'res' ? 'von dir eingetragen' : e.dis ? 'in Home Assistant deaktiviert, letzte bekannte Adresse' : 'offline, letzte bekannte Adresse'}</span></span></div>`).join('')}</div>${(pinned.has(ip) && book.v?.res[ip] != null) || l.some((e) => e.old) ? `<div class="btns"><button class="btn" data-act="unres" data-v="${ip}">Eintrag entfernen</button></div>` : ''}${this.failNote()}`;
-      return `${top(ip, net !== home ? 'frei' : inD ? 'frei, im DHCP-Bereich' : 'frei, außerhalb des DHCP-Bereichs')}<div>${inD ? 'Die FRITZ!Box kann diese Adresse jederzeit automatisch vergeben.' : 'Kein bekanntes Gerät nutzt diese Adresse.'} Ist sie in der FRITZ!Box schon fest vergeben, trage sie hier ein.</div>
-        <div class="edit" style="margin-top:18px"><input name="rn" data-k="rn-${o}" placeholder="Gerätename" aria-label="Gerätename" autocomplete="off"><button class="btn pri" data-act="res" data-v="${ip}">Als vergeben eintragen</button></div>
-        ${lost.length ? sec('Oder einem Gerät zuordnen', `<div class="cap" style="margin-bottom:12px">Diese Geräte kennt die FRITZ!Box, meldet aber keine Adresse.</div><div class="devs">${lost.slice(0, 30).map((e) => `<button class="dev" data-k="l-${e.mac}" data-act="assign" data-v="${e.mac}"><span class="m"><b>${esc(e.name)}</b><span class="cap">${esc(oui.map[e.mac.slice(0, 6)] || e.mac.replace(/(..)(?=.)/g, '$1:'))}</span></span></button>`).join('')}</div>`) : ''}${this.failNote()}`;
+      if (l) return `${top(ip, esc(l.map((e) => e.name).join(', ')))}<div class="devs">${l.map((e) => e.c ? this.dev(e.c, e.online ? tt('online') : tt('offline'), '') : `<div class="dev"><span class="m"><b>${esc(e.name)}</b><span class="cap wr">${e.t === 'box' ? tt('FRITZ!Box oder Repeater') : e.t === 'res' ? tt('von dir eingetragen') : e.dis ? tt('in Home Assistant deaktiviert, letzte bekannte Adresse') : tt('offline, letzte bekannte Adresse')}</span></span></div>`).join('')}</div>${(pinned.has(ip) && book.v?.res[ip] != null) || l.some((e) => e.old) ? `<div class="btns"><button class="btn" data-act="unres" data-v="${ip}">${tt('Eintrag entfernen')}</button></div>` : ''}${this.failNote()}`;
+      return `${top(ip, net !== home ? tt('frei') : inD ? tt('frei, im DHCP-Bereich') : tt('frei, außerhalb des DHCP-Bereichs'))}<div>${tt('{0} Ist sie in der FRITZ!Box schon fest vergeben, trage sie hier ein.', inD ? tt('Die FRITZ!Box kann diese Adresse jederzeit automatisch vergeben.') : tt('Kein bekanntes Gerät nutzt diese Adresse.'))}</div>
+        <div class="edit" style="margin-top:18px"><input name="rn" data-k="rn-${o}" placeholder="${tt('Gerätename')}" aria-label="${tt('Gerätename')}" autocomplete="off"><button class="btn pri" data-act="res" data-v="${ip}">${tt('Als vergeben eintragen')}</button></div>
+        ${lost.length ? sec(tt('Oder einem Gerät zuordnen'), `<div class="cap" style="margin-bottom:12px">${tt('Diese Geräte kennt die FRITZ!Box, meldet aber keine Adresse.')}</div><div class="devs">${lost.slice(0, 30).map((e) => `<button class="dev" data-k="l-${e.mac}" data-act="assign" data-v="${e.mac}"><span class="m"><b>${esc(e.name)}</b><span class="cap">${esc(oui.map[e.mac.slice(0, 6)] || e.mac.replace(/(..)(?=.)/g, '$1:'))}</span></span></button>`).join('')}</div>`) : ''}${this.failNote()}`;
     }
     html() {
       const { M, home, lost, pinned } = this.nets(), net = M.has(this.ui.net) ? this.ui.net : home, N = M.get(net), R = this.range(), isHome = net === home, inD = (o) => isHome && o >= R.a && o <= R.b;
@@ -1233,66 +1786,71 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const pad = (o) => `.${o}`, F = this.ui.f, q = (this.ui.q || '').toLowerCase().trim(), sel = Number(this.ui.cell) || 0;
       const cell = (o) => {
         if (o === 0 || o === 255) return `<span class="ipc"><i class="no">${o}</i></span>`;
-        const x = A[o - 1], cl = !x ? '' : x.dup ? 'dup' : x.box ? 'box' : `${x.fix ? 'fix' : 'dyn'} ${x.gone ? 'gone' : ''}`, t = x ? `${x.l.map((e) => e.name).join(', ')}${x.gone ? ', offline' : ''}` : 'frei';
+        const x = A[o - 1], cl = !x ? '' : x.dup ? 'dup' : x.box ? 'box' : `${x.fix ? 'fix' : 'dyn'} ${x.gone ? 'gone' : ''}`, t = x ? `${x.l.map((e) => e.name).join(', ')}${x.gone ? tt(', offline') : ''}` : tt('frei');
         return `<button class="ipc ${inD(o) ? 'd' : ''} ${isHome && o === R.a ? 'd0' : ''} ${isHome && o === R.b ? 'd1' : ''}" data-act="cell" data-v="${o}" aria-pressed="${sel === o}" title="${net}.${o}: ${esc(t)}" aria-label="${net}.${o}, ${esc(t)}"><i class="${cl}">${o}</i></button>`;
       };
       const hit = (x) => (F === 'all' || F === 'free' ? F === 'all' : F === 'fix' ? x.fix : F === 'dyn' ? !x.fix : x.gone) && (!q || `${net}.${x.o} ${x.l.map((e) => `${e.name} ${e.c?.mac || ''} ${e.c ? this.who(e.c).maker : ''}`).join(' ')}`.toLowerCase().includes(q));
       const row = (x) => {
         const e = x.m, i = e.c && this.who(e.c), old = x.l.filter((y) => y !== e), k = x.dup ? 'c-crit' : x.box ? '' : x.fix ? 'k3' : 'k1', can = e.key && this.admin && this.hass.devices?.[e.key] && (inD(x.o) || !isHome) && !pinned.has(`${net}.${x.o}`), mk = e.key && isFixed(this.hass, e.key);
-        const info = [e.t === 'box' ? 'FRITZ!Box oder Repeater' : e.t === 'res' ? 'von dir eingetragen' : e.t === 'mem' ? (e.dis ? 'deaktiviert' : 'offline') : i.maker || (i.hint && !e.name.toLowerCase().includes(i.hint.toLowerCase()) ? `vermutlich ${i.hint}` : ''), e.old && 'letzte bekannte Adresse', e.t === 'dev' && (x.gone ? `${x.fix ? 'feste IP, ' : ''}offline${e.c.last ? `, zuletzt vor ${fDur(since(e.c.last))}` : ''}` : x.fix ? 'feste IP' : 'dynamisch')].filter(Boolean).join(' · ');
-        const inner = `<span class="n ${k}"><span>${pad(x.o)}</span></span><span class="m"><b>${esc(e.name)}</b><span class="cap">${esc(info)}</span>${old.length ? `<span class="cap" style="display:block">${x.dup ? 'Doppelt vergeben, auch' : 'auch eingetragen'}: ${esc(old.map((y) => y.name).join(', '))}</span>` : ''}</span>`;
-        return `<div class="ipr ${x.gone ? 'gone' : ''}" data-k="i-${x.o}">${e.c ? `<button class="o" data-act="sheet" data-v="${esc(e.c.key)}">${inner}</button>` : `<button class="o" data-act="cell" data-v="${x.o}">${inner}</button>`}${can ? `<button class="pin" data-act="fixed" data-v="${esc(e.key)}" aria-pressed="${mk}" title="${mk ? 'Markierung „Feste IP“ entfernen' : 'Als feste IP markieren'}" aria-label="${esc(e.name)}: feste IP">${icon('pin')}</button>` : ''}</div>`;
+        const info = [e.t === 'box' ? tt('FRITZ!Box oder Repeater') : e.t === 'res' ? tt('von dir eingetragen') : e.t === 'mem' ? (e.dis ? tt('deaktiviert') : tt('offline')) : i.maker || (i.hint && !e.name.toLowerCase().includes(i.hint.toLowerCase()) ? `${tt('vermutlich {0}', i.hint)}` : ''), e.old && tt('letzte bekannte Adresse'), e.t === 'dev' && (x.gone ? `${x.fix ? tt('feste IP, ') : ''}${tt('offline')}${e.c.last ? `${tt(', zuletzt vor {0}', fDur(since(e.c.last)))}` : ''}` : x.fix ? tt('feste IP') : tt('dynamisch'))].filter(Boolean).join(' · ');
+        const inner = `<span class="n ${k}"><span>${pad(x.o)}</span></span><span class="m"><b>${esc(e.name)}</b><span class="cap">${esc(info)}</span>${old.length ? `<span class="cap" style="display:block">${x.dup ? tt('Doppelt vergeben, auch') : tt('auch eingetragen')}: ${esc(old.map((y) => y.name).join(', '))}</span>` : ''}</span>`;
+        return `<div class="ipr ${x.gone ? 'gone' : ''}" data-k="i-${x.o}">${e.c ? `<button class="o" data-act="sheet" data-v="${esc(e.c.key)}">${inner}</button>` : `<button class="o" data-act="cell" data-v="${x.o}">${inner}</button>`}${can ? `<button class="pin" data-act="fixed" data-v="${esc(e.key)}" aria-pressed="${mk}" title="${mk ? tt('Markierung „Feste IP“ entfernen') : tt('Als feste IP markieren')}" aria-label="${tt('{0}: feste IP', esc(e.name))}">${icon('pin')}</button>` : ''}</div>`;
       };
       const block = (a, b) => {
-        let out = '', run = 0, any = false; const flush = (end) => { if (run && !q && (F === 'all' || F === 'free')) { const n = end - run + 1; out += `<div class="free" data-k="f-${run}">${n === 1 ? pad(run) : `${pad(run)} bis ${pad(end)}`} · ${nf(n)} frei</div>`; any = true; } run = 0; };
+        let out = '', run = 0, any = false; const flush = (end) => { if (run && !q && (F === 'all' || F === 'free')) { const n = end - run + 1; out += `<div class="free" data-k="f-${run}">${tt('{0} · {1} frei', n === 1 ? pad(run) : `${tt('{0} bis {1}', pad(run), pad(end))}`, nf(n))}</div>`; any = true; } run = 0; };
         for (let o = a; o <= b; o++) { const x = A[o - 1]; if (!x) { run ||= o; continue; } flush(o - 1); if (hit(x)) { out += row(x); any = true; } }
         flush(b); return any ? `<div class="devs" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))">${out}</div>` : '';
       };
-      const part = (t, a, b, cl = '') => { if (a > b) return ''; const h = block(a, b), n = free.filter((o) => o >= a && o <= b).length; return h ? sec(t, cl ? `<div class="${cl}">${h}</div>` : h, `${nf(n)} von ${nf(b - a + 1)} frei`) : ''; };
-      const parts = isHome ? part('Vor dem DHCP-Bereich', 1, R.a - 1) + part(`DHCP-Bereich ${pad(R.a)} bis ${pad(R.b)}`, R.a, R.b, 'rng') + part('Nach dem DHCP-Bereich', R.b + 1, 254) : part('Alle Adressen', 1, 254);
+      const part = (t, a, b, cl = '') => { if (a > b) return ''; const h = block(a, b), n = free.filter((o) => o >= a && o <= b).length; return h ? sec(t, cl ? `<div class="${cl}">${h}</div>` : h, `${tt('{0} von {1} frei', nf(n), nf(b - a + 1))}`) : ''; };
+      const parts = isHome ? part(tt('Vor dem DHCP-Bereich'), 1, R.a - 1) + part(`${tt('DHCP-Bereich {0} bis {1}', pad(R.a), pad(R.b))}`, R.a, R.b, 'rng') + part(tt('Nach dem DHCP-Bereich'), R.b + 1, 254) : part(tt('Alle Adressen'), 1, 254);
       const cnt = { all: used.length, fix: used.filter((x) => x.fix).length, dyn: used.filter((x) => !x.fix).length, gone: used.filter((x) => x.gone).length, free: free.length };
       const lg = (st, l) => `<span><i style="${st}"></i>${l}</span>`, mix = (v, p) => `background:color-mix(in srgb,var(${v}) ${p}%,var(--sf))`;
-      return `${this.head('IP-Adressen', '', `Netz ${net}.0`)}
+      return `${this.head(tt('IP-Adressen'), '', `${tt('Netz {0}.0', net)}`)}
       ${M.size > 1 ? `<div style="margin-bottom:20px">${this.chips('net', net, [...M].sort((a, b) => (b[0] === home) - (a[0] === home) || b[1].size - a[1].size).map(([k, v]) => [k, `${k}.x`, v.size]))}</div>` : ''}
-      <div class="tiles">${tile('Vergeben', nf(used.length), `${nf(used.filter((x) => x.l.some((e) => e.online)).length)} online, ${nf(cnt.gone)} offline`)}${isHome ? `${tile('DHCP-Bereich', `${pad(R.a)} bis ${pad(R.b)}`, R.set ? `${nf(size)} Adressen` : 'Werkseinstellung angenommen')}${tile('Frei im DHCP-Bereich', nf(fD.length), `${nf(full)} % belegt`)}${tile('Frei für feste IPs', nf(fO.length), fO.length ? `nächste freie: ${net}.${fO[0]}` : 'außerhalb des DHCP-Bereichs')}` : tile('Frei', nf(free.length))}</div>
-      ${lost.length ? `<div style="margin-top:14px">${this.fd([{ l: 'warn', t: `${plural(lost.length, 'Gerät', 'Geräte')} ohne gemeldete IP`, d: `${lost.slice(0, 4).map((e) => e.name).join(', ')}${lost.length > 4 ? ` und ${lost.length - 4} weitere` : ''}. ${lost.length === 1 ? 'Die Adresse kann' : 'Die Adressen können'} unten fälschlich als frei erscheinen. Tippe auf die passende Adresse und ordne das Gerät zu.` }])}</div>` : ''}
-      ${dups.length ? `<div style="margin-top:14px">${this.fd(dups.map((x) => ({ l: 'crit', t: `${net}.${x.o} ist doppelt vergeben`, d: `${x.l.filter((e) => e.online).map((e) => e.name).join(' und ')} nutzen dieselbe Adresse. Gib einem der Geräte eine andere.` })))}</div>` : ''}
-      ${isHome && full >= 85 ? `<div style="margin-top:14px">${this.fd([{ l: 'warn', t: `Der DHCP-Bereich ist zu ${nf(full)} % belegt`, d: 'Neue Geräte bekommen bald keine Adresse mehr. Vergrößere den Bereich oder räume alte Geräte auf.' }])}</div>` : ''}
-      <div class="sec"><h3>Belegungsplan</h3><div class="ipl">${isHome ? lg('background:color-mix(in srgb,var(--s2) 30%,transparent)', 'DHCP-Bereich') : ''}${lg(mix('--s1', 42), 'dynamisch')}${lg(mix('--s3', 48), 'fest')}${lg('box-shadow:inset 0 0 0 2px var(--s1)', 'offline')}${lg('background:var(--tx)', 'FRITZ!Box')}${lg('background:var(--fill2)', 'frei')}</div>
+      <div class="tiles">${tile(tt('Vergeben'), nf(used.length), `${tt('{0} online, {1} offline', nf(used.filter((x) => x.l.some((e) => e.online)).length), nf(cnt.gone))}`)}${isHome ? `${tile(tt('DHCP-Bereich'), `${tt('{0} bis {1}', pad(R.a), pad(R.b))}`, R.set ? `${tt('{0} Adressen', nf(size))}` : tt('Werkseinstellung angenommen'))}${tile(tt('Frei im DHCP-Bereich'), nf(fD.length), `${tt('{0} % belegt', nf(full))}`)}${tile(tt('Frei für feste IPs'), nf(fO.length), fO.length ? `${tt('nächste freie: {0}.{1}', net, fO[0])}` : tt('außerhalb des DHCP-Bereichs'))}` : tile(tt('Frei'), nf(free.length))}</div>
+      ${lost.length ? `<div style="margin-top:14px">${this.fd([{ l: 'warn', t: `${tt('{0} ohne gemeldete IP', plural(lost.length, tt('Gerät'), tt('Geräte')))}`, d: `${tt('{0}{1}. {2} unten fälschlich als frei erscheinen. Tippe auf die passende Adresse und ordne das Gerät zu.', lost.slice(0, 4).map((e) => e.name).join(', '), lost.length > 4 ? ` ${tt('und {0} weitere', lost.length - 4)}` : '', lost.length === 1 ? tt('Die Adresse kann') : tt('Die Adressen können'))}` }])}</div>` : ''}
+      ${dups.length ? `<div style="margin-top:14px">${this.fd(dups.map((x) => ({ l: 'crit', t: `${tt('{0}.{1} ist doppelt vergeben', net, x.o)}`, d: `${tt('{0} nutzen dieselbe Adresse. Gib einem der Geräte eine andere.', x.l.filter((e) => e.online).map((e) => e.name).join(tt(' und ')))}` })))}</div>` : ''}
+      ${isHome && full >= 85 ? `<div style="margin-top:14px">${this.fd([{ l: 'warn', t: `${tt('Der DHCP-Bereich ist zu {0} % belegt', nf(full))}`, d: tt('Neue Geräte bekommen bald keine Adresse mehr. Vergrößere den Bereich oder räume alte Geräte auf.') }])}</div>` : ''}
+      <div class="sec"><h3>${tt('Belegungsplan')}</h3><div class="ipl">${isHome ? lg('background:color-mix(in srgb,var(--s2) 30%,transparent)', tt('DHCP-Bereich')) : ''}${lg(mix('--s1', 42), tt('dynamisch'))}${lg(mix('--s3', 48), tt('fest'))}${lg('box-shadow:inset 0 0 0 2px var(--s1)', tt('offline'))}${lg('background:var(--tx)', 'FRITZ!Box')}${lg('background:var(--fill2)', tt('frei'))}</div>
       <div class="ipm">${Array.from({ length: 256 }, (_, o) => cell(o)).join('')}</div>
-      <div class="btns" style="margin-top:18px"><button class="btn" data-act="m" data-v="bulk">${icon('pin')}Feste IPs eintragen</button><button class="btn" data-act="m" data-v="dhcp">${icon('sliders')}DHCP-Bereich ändern</button></div>
-      <div class="cap" style="margin-top:14px">Tippe auf eine Adresse, um das Gerät zu sehen oder sie als vergeben einzutragen.</div></div>
-      <div class="sec"><h3>Belegung im Einzelnen</h3>${this.chips('f', F, [['all', 'Alle', cnt.all], ['fix', 'Fest', cnt.fix], ['dyn', 'Dynamisch', cnt.dyn], ['gone', 'Offline', cnt.gone], ['free', 'Frei', cnt.free]])}<input type="search" placeholder="Name, IP, MAC oder Hersteller" aria-label="IP-Adressen durchsuchen"></div>
-      ${parts || '<div class="empty">Keine Adresse passt zu dieser Auswahl.</div>'}${this.failNote()}
-      ${this.note(`${isHome && !R.set ? '<b>DHCP-Bereich prüfen:</b> Home Assistant bekommt ihn von der FRITZ!Box nicht mitgeteilt. Angenommen ist die Werkseinstellung. Mit „DHCP-Bereich ändern“ trägst du deinen ein.<br><br>' : ''}<b>Feste IPs:</b> Adressen außerhalb des DHCP-Bereichs gelten automatisch als fest. Hast du einem Gerät in der FRITZ!Box dauerhaft eine Adresse innerhalb des Bereichs zugewiesen, markiere es mit der Nadel.<br><br><b>Frei</b> heißt: Home Assistant kennt kein Gerät mit dieser Adresse. Offline-Geräte liefert die FRITZ!Box teils ohne IP. War ein Gerät einmal online, merkt sich die Karte seine Adresse. Alle anderen trägst du selbst ein.`)}`;
+      <div class="btns" style="margin-top:18px"><button class="btn" data-act="m" data-v="bulk">${icon('pin')}${tt('Feste IPs eintragen')}</button><button class="btn" data-act="m" data-v="dhcp">${icon('sliders')}${tt('DHCP-Bereich ändern')}</button></div>
+      <div class="cap" style="margin-top:14px">${tt('Tippe auf eine Adresse, um das Gerät zu sehen oder sie als vergeben einzutragen.')}</div></div>
+      <div class="sec"><h3>${tt('Belegung im Einzelnen')}</h3>${this.chips('f', F, [['all', tt('Alle'), cnt.all], ['fix', tt('Fest'), cnt.fix], ['dyn', tt('Dynamisch'), cnt.dyn], ['gone', tt('Offline'), cnt.gone], ['free', tt('Frei'), cnt.free]])}<input type="search" placeholder="${tt('Name, IP, MAC oder Hersteller')}" aria-label="${tt('IP-Adressen durchsuchen')}"></div>
+      ${parts || `<div class="empty">${tt('Keine Adresse passt zu dieser Auswahl.')}</div>`}${this.failNote()}
+      ${this.note(`${isHome && !R.set ? tt('<b>DHCP-Bereich prüfen:</b> Home Assistant bekommt ihn von der FRITZ!Box nicht mitgeteilt. Angenommen ist die Werkseinstellung. Mit „DHCP-Bereich ändern“ trägst du deinen ein.<br><br>') : ''}${tt('<b>Feste IPs:</b> Adressen außerhalb des DHCP-Bereichs gelten automatisch als fest. Hast du einem Gerät in der FRITZ!Box dauerhaft eine Adresse innerhalb des Bereichs zugewiesen, markiere es mit der Nadel.<br><br><b>Frei</b> heißt: Home Assistant kennt kein Gerät mit dieser Adresse. Offline-Geräte liefert die FRITZ!Box teils ohne IP. War ein Gerät einmal online, merkt sich die Karte seine Adresse. Alle anderen trägst du selbst ein.')}`)}`;
     }
     act(a, v, el) {
       const val = (n) => this.shadowRoot.querySelector(`[name=${n}]`)?.value.trim() || '', edit = (fn) => { this.fail = null; return editBook(this.hass, fn).then(() => { this.clear(); this.draw(); }, (e) => { this.fail = e?.message || String(e); this.draw(); }); };
       if (a === 'cell') { const { M, home } = this.nets(), l = M.get(M.has(this.ui.net) ? this.ui.net : home).get(Number(v)); this.fail = null; if (l?.length === 1 && l[0].c && !l[0].old) super.act('sheet', l[0].key, el); else { this.ui.cell = v; this.draw(); } }
       else if (a === 'sheet') { this.ui.cell = ''; super.act(a, v, el); }
       else if (a === 'm') { this.fail = null; this.ui.m = v; this.draw(); }
-      else if (a === 'res') { const n = val('rn') || 'Fest vergeben'; edit((b) => { b.res[v] = n; }); }
+      else if (a === 'res') { const n = val('rn') || tt('Fest vergeben'); edit((b) => { b.res[v] = n; }); }
       else if (a === 'assign') { const { M, home, lost } = this.nets(), ip = `${M.has(this.ui.net) ? this.ui.net : home}.${this.ui.cell}`, e = lost.find((x) => x.mac === v); if (e) edit((b) => { b.dev[v] = { ip, ap: b.dev[v]?.ap || '' }; b.res[ip] = e.name; }); }
       else if (a === 'unres') { const { M } = this.nets(), m = /^(.*)\.(\d+)$/.exec(v), old = (M.get(m[1])?.get(+m[2]) || []).filter((e) => e.old).map((e) => e.mac); edit((b) => { delete b.res[v]; old.forEach((k) => delete b.dev[k]); }); }
-      else if (a === 'dhcpsave') { const x = Number(val('da')), y = Number(val('db')); if (!(x >= 1 && x <= 254 && y >= 1 && y <= 254 && x < y)) { this.fail = 'Bitte zwei Zahlen von 1 bis 254 eingeben, die erste kleiner als die zweite.'; this.draw(); } else edit((b) => { b.dhcp = { a: x, b: y }; }); }
-      else if (a === 'bulksave') { const L = parseIps(val('bulk'), this.nets().home); if (!Object.keys(L).length) { this.fail = 'Keine IP-Adresse gefunden.'; this.draw(); } else edit((b) => Object.assign(b.res, L)); }
+      else if (a === 'dhcpsave') { const x = Number(val('da')), y = Number(val('db')); if (!(x >= 1 && x <= 254 && y >= 1 && y <= 254 && x < y)) { this.fail = tt('Bitte zwei Zahlen von 1 bis 254 eingeben, die erste kleiner als die zweite.'); this.draw(); } else edit((b) => { b.dhcp = { a: x, b: y }; }); }
+      else if (a === 'bulksave') { const L = parseIps(val('bulk'), this.nets().home); if (!Object.keys(L).length) { this.fail = tt('Keine IP-Adresse gefunden.'); this.draw(); } else edit((b) => Object.assign(b.res, L)); }
       else { if (a === 'net') this.ui.cell = ''; super.act(a, v, el); }
     }
   }
 
+  DICT = new Map(MSG.map(([k, ...v]) => [k, v]));
+  {
+    let l; try { l = JSON.parse(localStorage.getItem('selectedLanguage')); } catch (e) { /* nicht gesetzt */ }
+    const h = document.querySelector('home-assistant')?.hass; if (h) hassLang(h); else setLang(l || navigator.language);
+  }
   window.customCards = window.customCards || [];
   for (const [type, cls, name, description] of [
-    ['fritz-overview-card', Overview, 'FRITZ! Überblick', 'Zustand des ganzen Netzes auf einen Blick'],
-    ['fritz-internet-card', Internet, 'FRITZ! Internet', 'Status, Durchsatz, IP-Adressen und Neuverbindung'],
-    ['fritz-traffic-card', Traffic, 'FRITZ! Datenverkehr', 'Verlauf, Tagesvolumen und Hochrechnung'],
-    ['fritz-line-card', Line, 'FRITZ! Leitung', 'Tarifabgleich, Leitungsqualität und Neuverbindungen'],
-    ['fritz-connections-card', Connections, 'FRITZ! Verbindungen', 'Verbindungsbaum nach Zugangspunkt oder Netzwerk'],
-    ['fritz-analysis-card', Analysis, 'FRITZ! Analyse', 'Findet schlechte Verbindungen und nennt Ursachen'],
-    ['fritz-activity-card', Activity, 'FRITZ! Aktivität', 'Online-Verlauf, neue Geräte und Ereignisse'],
-    ['fritz-devices-card', Devices, 'FRITZ! Geräteverwaltung', 'Hersteller, unbekannte Geräte und Aufräumen'],
-    ['fritz-ip-card', Ips, 'FRITZ! IP-Adressen', 'Feste und freie Adressen, DHCP-Bereich'],
-    ['fritz-control-card', Control, 'FRITZ! Steuerung', 'WLAN, Internetzugang, Portfreigaben, Rufumleitungen'],
-    ['fritz-system-card', System, 'FRITZ! Box und Repeater', 'Firmware, Temperatur und Neustart'],
+    ['fritz-overview-card', Overview, tt('FRITZ! Überblick'), tt('Zustand des ganzen Netzes auf einen Blick')],
+    ['fritz-internet-card', Internet, tt('FRITZ! Internet'), tt('Status, Durchsatz, IP-Adressen und Neuverbindung')],
+    ['fritz-traffic-card', Traffic, tt('FRITZ! Datenverkehr'), tt('Verlauf, Tagesvolumen und Hochrechnung')],
+    ['fritz-line-card', Line, tt('FRITZ! Leitung'), tt('Tarifabgleich, Leitungsqualität und Neuverbindungen')],
+    ['fritz-connections-card', Connections, tt('FRITZ! Verbindungen'), tt('Verbindungsbaum nach Zugangspunkt oder Netzwerk')],
+    ['fritz-analysis-card', Analysis, tt('FRITZ! Analyse'), tt('Findet schlechte Verbindungen und nennt Ursachen')],
+    ['fritz-activity-card', Activity, tt('FRITZ! Aktivität'), tt('Online-Verlauf, neue Geräte und Ereignisse')],
+    ['fritz-devices-card', Devices, tt('FRITZ! Geräteverwaltung'), tt('Hersteller, unbekannte Geräte und Aufräumen')],
+    ['fritz-ip-card', Ips, tt('FRITZ! IP-Adressen'), tt('Feste und freie Adressen, DHCP-Bereich')],
+    ['fritz-control-card', Control, tt('FRITZ! Steuerung'), tt('WLAN, Internetzugang, Portfreigaben, Rufumleitungen')],
+    ['fritz-system-card', System, tt('FRITZ! Box und Repeater'), tt('Firmware, Temperatur und Neustart')],
   ]) {
     if (!customElements.get(type)) customElements.define(type, cls);
     if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/M-Rapske/fritzbox-cards' });

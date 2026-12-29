@@ -1,0 +1,33 @@
+name: Bug report / Fehler melden
+description: A card shows something wrong or nothing at all / Eine Karte zeigt etwas falsch oder gar nicht an
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Card version / Version der Karten
+      placeholder: "2.5.0"
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version / Version von Home Assistant
+    validations:
+      required: true
+  - type: input
+    id: box
+    attributes:
+      label: FRITZ!Box model and FRITZ!OS / FRITZ!Box-Modell und FRITZ!OS
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, what did you expect? / Was passiert, was hast du erwartet?
+      description: Please hide MAC addresses and your public IP in screenshots. / Bitte MAC-Adressen und öffentliche IP in Screenshots unkenntlich machen.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Browser console messages / Meldungen aus der Browser-Konsole
+      render: text
