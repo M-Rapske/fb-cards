@@ -72,7 +72,7 @@ Den Inhalt von [`dashboards/fritzbox-dashboard.yaml`](dashboards/fritzbox-dashbo
 | `custom:fritz-activity-card` | Online-Verlauf, neue Geräte, Ereignisse | `ignore`, `vendor_lookup` |
 | `custom:fritz-devices-card` | Hersteller, unklare Geräte, Aufräumen | `vendor_lookup` |
 | `custom:fritz-ip-card` | Belegungsplan mit festen, dynamischen und freien Adressen, DHCP-Bereich | `dhcp_start`, `dhcp_end`, `reserved`, `vendor_lookup` |
-| `custom:fritz-control-card` | WLAN, Gäste-QR-Code, Internetzugang, Ports, Rufumleitungen | `sections` |
+| `custom:fritz-control-card` | WLAN mit Details, Gäste-QR-Code und -Passwort, Internetzugang, Ports, Rufumleitungen, Nummer anrufen | `sections` |
 | `custom:fritz-system-card` | Firmware, Temperatur, Neustart | – |
 
 Alle Optionen sind freiwillig und im visuellen Editor einstellbar. Jede Karte kennt außerdem `title` und `box` (Geräte-ID, falls mehrere FRITZ!Boxen eingerichtet sind).
@@ -87,7 +87,7 @@ Alle Optionen sind freiwillig und im visuellen Editor einstellbar. Jede Karte ke
 | `group_by` | `ap` (Zugangspunkt) oder `net` (Netzwerk) | `ap` |
 | `tariff_down`, `tariff_up` | Gebuchte Geschwindigkeit in Mbit/s | – |
 | `hide_ip` | Öffentliche IP-Adresse erst nach Antippen zeigen | `false` |
-| `sections` | Auswahl aus `wifi`, `guest`, `access`, `ports`, `calls` | alle |
+| `sections` | Auswahl aus `wifi`, `guest`, `access`, `ports`, `calls`, `dial` | alle |
 | `dhcp_start`, `dhcp_end` | DHCP-Bereich, letzte Zahl der IP-Adresse | in der Karte einstellbar, sonst `20`, `200` |
 | `reserved` | Weitere belegte Adressen, z. B. `"6": Netzwerk-Switch` | – |
 | `vendor_lookup` | Herstellerliste aus dem Internet laden | `true` |
@@ -120,7 +120,8 @@ Solange die FRITZ!Box ein Gerät in ihrer Liste führt, bleibt es auch für die 
 - Den DHCP-Bereich und in der FRITZ!Box fest zugewiesene Adressen liefert die Integration nicht. Beides lässt sich in der Karte „IP-Adressen“ eintragen, feste IPs auch als Liste.
 - Offline-Geräte meldet die FRITZ!Box teils ohne IP. War ein Gerät einmal online, merkt sich die Karte seine letzte Adresse. „Frei“ bedeutet, dass Home Assistant kein Gerät mit dieser Adresse kennt.
 - Der Belegungsplan zeigt Netze mit 254 Adressen (Subnetzmaske 255.255.255.0).
-- Funkband (2,4 oder 5 GHz) je Gerät und die Anbindung der Repeater untereinander liefert die Integration nicht.
+- Funkband, Kanal, LAN-Anschluss und die Anbindung der Repeater erscheinen nur, wenn die Integration die Aktion `fritz.get_mesh_info` anbietet (in der Entwicklungsversion von Home Assistant 2027.1 enthalten). Ohne Administratorrechte muss sie in den Optionen der Integration freigegeben sein.
+- Portfreigaben liefert die Integration nur für das Gerät, auf dem Home Assistant läuft.
 - Wechsel des Zugangspunkts werden stichprobenartig aus dem Verlauf gelesen. Zeiten sind ungefähr, sehr kurze Wechsel können fehlen.
 - Der Verlauf reicht nur so weit zurück wie der Recorder von Home Assistant, normalerweise 10 Tage.
 - Die Grenzwerte für Signal, Störabstand und Dämpfung sind Richtwerte.

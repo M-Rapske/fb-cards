@@ -1,5 +1,13 @@
 # Änderungen
 
+## 2.4.0
+
+- Steuerung: Passwort des Gäste-WLANs ändern oder zufällig erzeugen
+- Steuerung: Nummer über die FRITZ!Box anrufen
+- Steuerung: WLAN-Details mit Funkstandard, BSSID und MAC-Filter, Zielgerät bei Portfreigaben
+- Gerätefenster: Aufwecken-Taste direkt einschalten
+- Mesh-Daten, sobald Home Assistant sie anbietet: Funkband, Kanal, LAN-Anschluss, Anbindung der Repeater und Warnung bei schwacher Anbindung
+
 ## 2.3.0
 
 - IP-Adressen: Offline-Geräte ohne gemeldete IP belegen weiter ihre letzte bekannte Adresse
