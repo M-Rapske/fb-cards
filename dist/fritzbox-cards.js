@@ -1,5 +1,5 @@
 /**
- * FRITZ!Box Karten für Home Assistant – v2.5.0
+ * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.1
  * Elf Lovelace-Karten / eleven dashboard cards für die Integration "FRITZ!Box Tools" (Domain: fritz).
  * https://github.com/M-Rapske/fritzbox-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
@@ -17,7 +17,7 @@
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.5.0';
+  const VERSION = '2.5.1';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
   /* ───────────── Sprache ───────────── */
@@ -1283,26 +1283,26 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     ['<b>DHCP-Bereich prüfen:</b> Home Assistant bekommt ihn von der FRITZ!Box nicht mitgeteilt. Angenommen ist die Werkseinstellung. Mit „DHCP-Bereich ändern“ trägst du deinen ein.<br><br>', '<b>Check the DHCP range:</b> The FRITZ!Box does not tell Home Assistant about it. The factory setting is assumed. Use “Change DHCP range” to enter yours.<br><br>', '<b>DHCP-bereik controleren:</b> De FRITZ!Box geeft het niet door aan Home Assistant. De fabrieksinstelling is aangenomen. Met "DHCP-bereik wijzigen" voer je het jouwe in.<br><br>', '<b>Vérifiez la plage DHCP :</b> la FRITZ!Box ne la communique pas à Home Assistant. Le réglage d\'usine est supposé. Saisissez la vôtre avec « Modifier la plage DHCP ».<br><br>', '<b>Controlla l\'intervallo DHCP:</b> il FRITZ!Box non lo comunica a Home Assistant. Si presume l\'impostazione di fabbrica. Inserisci il tuo con "Modifica intervallo DHCP".<br><br>', '<b>Revisa el rango DHCP:</b> la FRITZ!Box no se lo comunica a Home Assistant. Se supone el ajuste de fábrica. Introduce el tuyo con «Cambiar rango DHCP».<br><br>', '<b>Sprawdź zakres DHCP:</b> FRITZ!Box nie przekazuje go do Home Assistant. Przyjęto ustawienie fabryczne. Swój zakres wpiszesz przez „Zmień zakres DHCP”.<br><br>'],
     ['Bitte zwei Zahlen von 1 bis 254 eingeben, die erste kleiner als die zweite.', 'Please enter two numbers from 1 to 254, the first smaller than the second.', 'Voer twee getallen van 1 tot 254 in, het eerste kleiner dan het tweede.', 'Saisissez deux nombres de 1 à 254, le premier inférieur au second.', 'Inserisci due numeri da 1 a 254, il primo minore del secondo.', 'Introduce dos números del 1 al 254, el primero menor que el segundo.', 'Wpisz dwie liczby od 1 do 254, pierwszą mniejszą od drugiej.'],
     ['Keine IP-Adresse gefunden.', 'No IP address found.', 'Geen IP-adres gevonden.', 'Aucune adresse IP trouvée.', 'Nessun indirizzo IP trovato.', 'No se ha encontrado ninguna dirección IP.', 'Nie znaleziono adresu IP.'],
-    ['FRITZ! Überblick', 'FRITZ! Overview', 'FRITZ! Overzicht', 'FRITZ! Vue d\'ensemble', 'FRITZ! Panoramica', 'FRITZ! Resumen', 'FRITZ! Przegląd'],
+    ['FB Überblick', 'FB Overview', 'FB Overzicht', 'FB Vue d\'ensemble', 'FB Panoramica', 'FB Resumen', 'FB Przegląd'],
     ['Zustand des ganzen Netzes auf einen Blick', 'State of the whole network at a glance', 'De toestand van het hele netwerk in één oogopslag', 'L\'état de tout le réseau en un coup d\'œil', 'Lo stato di tutta la rete a colpo d\'occhio', 'El estado de toda la red de un vistazo', 'Stan całej sieci na pierwszy rzut oka'],
-    ['FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet', 'FRITZ! Internet'],
+    ['FB Internet', 'FB Internet', 'FB Internet', 'FB Internet', 'FB Internet', 'FB Internet', 'FB Internet'],
     ['Status, Durchsatz, IP-Adressen und Neuverbindung', 'Status, throughput, IP addresses and reconnect', 'Status, doorvoer, IP-adressen en opnieuw verbinden', 'État, débit, adresses IP et reconnexion', 'Stato, traffico, indirizzi IP e riconnessione', 'Estado, tráfico, direcciones IP y reconexión', 'Stan, przepustowość, adresy IP i ponowne łączenie'],
-    ['FRITZ! Datenverkehr', 'FRITZ! Traffic', 'FRITZ! Dataverkeer', 'FRITZ! Trafic', 'FRITZ! Traffico', 'FRITZ! Tráfico', 'FRITZ! Ruch danych'],
+    ['FB Datenverkehr', 'FB Traffic', 'FB Dataverkeer', 'FB Trafic', 'FB Traffico', 'FB Tráfico', 'FB Ruch danych'],
     ['Verlauf, Tagesvolumen und Hochrechnung', 'History, daily volume and projection', 'Verloop, dagvolume en prognose', 'Historique, volume quotidien et projection', 'Andamento, volume giornaliero e previsione', 'Historial, volumen diario y previsión', 'Przebieg, dzienna ilość danych i prognoza'],
-    ['FRITZ! Leitung', 'FRITZ! Line', 'FRITZ! Lijn', 'FRITZ! Ligne', 'FRITZ! Linea', 'FRITZ! Línea', 'FRITZ! Linia'],
+    ['FB Leitung', 'FB Line', 'FB Lijn', 'FB Ligne', 'FB Linea', 'FB Línea', 'FB Linia'],
     ['Tarifabgleich, Leitungsqualität und Neuverbindungen', 'Plan comparison, line quality and reconnects', 'Abonnementsvergelijking, lijnkwaliteit en herverbindingen', 'Comparaison au forfait, qualité de ligne et reconnexions', 'Confronto con il contratto, qualità della linea e riconnessioni', 'Comparación con la tarifa, calidad de línea y reconexiones', 'Porównanie z umową, jakość linii i ponowne połączenia'],
-    ['FRITZ! Verbindungen', 'FRITZ! Connections', 'FRITZ! Verbindingen', 'FRITZ! Connexions', 'FRITZ! Connessioni', 'FRITZ! Conexiones', 'FRITZ! Połączenia'],
+    ['FB Verbindungen', 'FB Connections', 'FB Verbindingen', 'FB Connexions', 'FB Connessioni', 'FB Conexiones', 'FB Połączenia'],
     ['Verbindungsbaum nach Zugangspunkt oder Netzwerk', 'Connection tree by access point or network', 'Verbindingsboom per toegangspunt of netwerk', 'Arborescence par point d\'accès ou réseau', 'Albero delle connessioni per punto di accesso o rete', 'Árbol de conexiones por punto de acceso o red', 'Drzewo połączeń według punktu dostępowego lub sieci'],
-    ['FRITZ! Analyse', 'FRITZ! Analysis', 'FRITZ! Analyse', 'FRITZ! Analyse', 'FRITZ! Analisi', 'FRITZ! Análisis', 'FRITZ! Analiza'],
+    ['FB Analyse', 'FB Analysis', 'FB Analyse', 'FB Analyse', 'FB Analisi', 'FB Análisis', 'FB Analiza'],
     ['Findet schlechte Verbindungen und nennt Ursachen', 'Finds poor connections and names the causes', 'Vindt slechte verbindingen en noemt oorzaken', 'Trouve les mauvaises connexions et leurs causes', 'Trova le connessioni scarse e ne indica le cause', 'Encuentra malas conexiones y sus causas', 'Znajduje słabe połączenia i podaje przyczyny'],
-    ['FRITZ! Aktivität', 'FRITZ! Activity', 'FRITZ! Activiteit', 'FRITZ! Activité', 'FRITZ! Attività', 'FRITZ! Actividad', 'FRITZ! Aktywność'],
+    ['FB Aktivität', 'FB Activity', 'FB Activiteit', 'FB Activité', 'FB Attività', 'FB Actividad', 'FB Aktywność'],
     ['Online-Verlauf, neue Geräte und Ereignisse', 'Online history, new devices and events', 'Online-verloop, nieuwe apparaten en gebeurtenissen', 'Historique en ligne, nouveaux appareils et événements', 'Cronologia online, nuovi dispositivi ed eventi', 'Historial de conexión, dispositivos nuevos y eventos', 'Historia online, nowe urządzenia i zdarzenia'],
-    ['FRITZ! Geräteverwaltung', 'FRITZ! Device management', 'FRITZ! Apparaatbeheer', 'FRITZ! Gestion des appareils', 'FRITZ! Gestione dispositivi', 'FRITZ! Gestión de dispositivos', 'FRITZ! Zarządzanie urządzeniami'],
+    ['FB Geräteverwaltung', 'FB Device management', 'FB Apparaatbeheer', 'FB Gestion des appareils', 'FB Gestione dispositivi', 'FB Gestión de dispositivos', 'FB Zarządzanie urządzeniami'],
     ['Hersteller, unbekannte Geräte und Aufräumen', 'Manufacturers, unknown devices and clean-up', 'Fabrikanten, onbekende apparaten en opruimen', 'Fabricants, appareils inconnus et nettoyage', 'Produttori, dispositivi sconosciuti e pulizia', 'Fabricantes, dispositivos desconocidos y limpieza', 'Producenci, nieznane urządzenia i porządki'],
     ['Feste und freie Adressen, DHCP-Bereich', 'Static and free addresses, DHCP range', 'Vaste en vrije adressen, DHCP-bereik', 'Adresses fixes et libres, plage DHCP', 'Indirizzi fissi e liberi, intervallo DHCP', 'Direcciones fijas y libres, rango DHCP', 'Stałe i wolne adresy, zakres DHCP'],
-    ['FRITZ! Steuerung', 'FRITZ! Controls', 'FRITZ! Bediening', 'FRITZ! Commandes', 'FRITZ! Controlli', 'FRITZ! Controles', 'FRITZ! Sterowanie'],
+    ['FB Steuerung', 'FB Controls', 'FB Bediening', 'FB Commandes', 'FB Controlli', 'FB Controles', 'FB Sterowanie'],
     ['WLAN, Internetzugang, Portfreigaben, Rufumleitungen', 'Wi-Fi, internet access, port forwarding, call diversions', 'Wifi, internettoegang, poortvrijgaven, oproepomleidingen', 'Wi-Fi, accès à Internet, partages de ports, renvois d\'appel', 'Wi-Fi, accesso a Internet, porte aperte, deviazioni di chiamata', 'Wifi, acceso a Internet, puertos abiertos, desvíos de llamada', 'Wi-Fi, dostęp do internetu, porty, przekierowania połączeń'],
-    ['FRITZ! Box und Repeater', 'FRITZ! Box and repeaters', 'FRITZ! Box en repeaters', 'FRITZ! Box et répéteurs', 'FRITZ! Box e ripetitori', 'FRITZ! Box y repetidores', 'FRITZ! Box i repeatery'],
+    ['FB Box und Repeater', 'FB Box and repeaters', 'FB Box en repeaters', 'FB Box et répéteurs', 'FB Box e ripetitori', 'FB Box y repetidores', 'FB Box i repeatery'],
     ['Firmware, Temperatur und Neustart', 'Firmware, temperature and restart', 'Firmware, temperatuur en herstarten', 'Micrologiciel, température et redémarrage', 'Firmware, temperatura e riavvio', 'Firmware, temperatura y reinicio', 'Oprogramowanie, temperatura i ponowne uruchamianie'],
     ['WLAN', 'Wi-Fi', 'Wifi', 'Wi-Fi', 'Wi-Fi', 'Wifi', 'Wi-Fi'],
     ['{0} WLAN', '{0} Wi-Fi', '{0} wifi', '{0} Wi-Fi', '{0} Wi-Fi', '{0} wifi', '{0} Wi-Fi'],
@@ -1322,7 +1322,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     ['DHCP-Bereich', 'DHCP range', 'DHCP-bereik', 'Plage DHCP', 'Intervallo DHCP', 'Rango DHCP', 'Zakres DHCP'],
     ['frei, im DHCP-Bereich', 'free, in the DHCP range', 'vrij, in het DHCP-bereik', 'libre, dans la plage DHCP', 'libero, nell\'intervallo DHCP', 'libre, en el rango DHCP', 'wolny, w zakresie DHCP'],
     ['IP-Adressen', 'IP addresses', 'IP-adressen', 'Adresses IP', 'Indirizzi IP', 'Direcciones IP', 'Adresy IP'],
-    ['FRITZ! IP-Adressen', 'FRITZ! IP addresses', 'FRITZ! IP-adressen', 'FRITZ! Adresses IP', 'FRITZ! Indirizzi IP', 'FRITZ! Direcciones IP', 'FRITZ! Adresy IP'],
+    ['FB IP-Adressen', 'FB IP addresses', 'FB IP-adressen', 'FB Adresses IP', 'FB Indirizzi IP', 'FB Direcciones IP', 'FB Adresy IP'],
     ['Zugangspunkt unbekannt', 'Unknown access point', 'Toegangspunt onbekend', 'Point d\'accès inconnu', 'Punto di accesso sconosciuto', 'Punto de acceso desconocido', 'Nieznany punkt dostępowy'],
     ['Feste IP', 'Static IP', 'Vast IP', 'IP fixe', 'IP fisso', 'IP fija', 'Stały IP'],
     ['Aussetzer#1', 'dropout', 'onderbreking', 'coupure', 'interruzione', 'corte', 'przerwa'],
@@ -1840,20 +1840,20 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
   }
   window.customCards = window.customCards || [];
   for (const [type, cls, name, description] of [
-    ['fritz-overview-card', Overview, tt('FRITZ! Überblick'), tt('Zustand des ganzen Netzes auf einen Blick')],
-    ['fritz-internet-card', Internet, tt('FRITZ! Internet'), tt('Status, Durchsatz, IP-Adressen und Neuverbindung')],
-    ['fritz-traffic-card', Traffic, tt('FRITZ! Datenverkehr'), tt('Verlauf, Tagesvolumen und Hochrechnung')],
-    ['fritz-line-card', Line, tt('FRITZ! Leitung'), tt('Tarifabgleich, Leitungsqualität und Neuverbindungen')],
-    ['fritz-connections-card', Connections, tt('FRITZ! Verbindungen'), tt('Verbindungsbaum nach Zugangspunkt oder Netzwerk')],
-    ['fritz-analysis-card', Analysis, tt('FRITZ! Analyse'), tt('Findet schlechte Verbindungen und nennt Ursachen')],
-    ['fritz-activity-card', Activity, tt('FRITZ! Aktivität'), tt('Online-Verlauf, neue Geräte und Ereignisse')],
-    ['fritz-devices-card', Devices, tt('FRITZ! Geräteverwaltung'), tt('Hersteller, unbekannte Geräte und Aufräumen')],
-    ['fritz-ip-card', Ips, tt('FRITZ! IP-Adressen'), tt('Feste und freie Adressen, DHCP-Bereich')],
-    ['fritz-control-card', Control, tt('FRITZ! Steuerung'), tt('WLAN, Internetzugang, Portfreigaben, Rufumleitungen')],
-    ['fritz-system-card', System, tt('FRITZ! Box und Repeater'), tt('Firmware, Temperatur und Neustart')],
+    ['fritz-overview-card', Overview, tt('FB Überblick'), tt('Zustand des ganzen Netzes auf einen Blick')],
+    ['fritz-internet-card', Internet, tt('FB Internet'), tt('Status, Durchsatz, IP-Adressen und Neuverbindung')],
+    ['fritz-traffic-card', Traffic, tt('FB Datenverkehr'), tt('Verlauf, Tagesvolumen und Hochrechnung')],
+    ['fritz-line-card', Line, tt('FB Leitung'), tt('Tarifabgleich, Leitungsqualität und Neuverbindungen')],
+    ['fritz-connections-card', Connections, tt('FB Verbindungen'), tt('Verbindungsbaum nach Zugangspunkt oder Netzwerk')],
+    ['fritz-analysis-card', Analysis, tt('FB Analyse'), tt('Findet schlechte Verbindungen und nennt Ursachen')],
+    ['fritz-activity-card', Activity, tt('FB Aktivität'), tt('Online-Verlauf, neue Geräte und Ereignisse')],
+    ['fritz-devices-card', Devices, tt('FB Geräteverwaltung'), tt('Hersteller, unbekannte Geräte und Aufräumen')],
+    ['fritz-ip-card', Ips, tt('FB IP-Adressen'), tt('Feste und freie Adressen, DHCP-Bereich')],
+    ['fritz-control-card', Control, tt('FB Steuerung'), tt('WLAN, Internetzugang, Portfreigaben, Rufumleitungen')],
+    ['fritz-system-card', System, tt('FB Box und Repeater'), tt('Firmware, Temperatur und Neustart')],
   ]) {
     if (!customElements.get(type)) customElements.define(type, cls);
     if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/M-Rapske/fritzbox-cards' });
   }
-  console.info(`%c FRITZ!Box Karten %c ${VERSION} `, 'background:#257de0;color:#fff;border-radius:3px 0 0 3px', 'background:#444;color:#fff;border-radius:0 3px 3px 0');
+  console.info(`%c FB Cards %c ${VERSION} `, 'background:#257de0;color:#fff;border-radius:3px 0 0 3px', 'background:#444;color:#fff;border-radius:0 3px 3px 0');
 })();

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/dark_logo.png">
-    <img src="images/logo.png" alt="FRITZ!Box cards for Home Assistant" width="530">
+    <img src="images/logo.png" alt="FB Cards – Cards for FRITZ!Box Tools" width="420">
   </picture>
 </p>
 
@@ -14,7 +14,9 @@
 
 **English** · [Deutsch](README.de.md)
 
-# FRITZ!Box Karten (FRITZ!Box Cards)
+# FB Cards
+
+**Cards for FRITZ!Box Tools**
 
 Eleven dashboard cards for the Home Assistant integration [FRITZ!Box Tools](https://www.home-assistant.io/integrations/fritz/). They show which device is connected where, find poor connections and help you clean up. All entities are detected automatically.
 
@@ -43,7 +45,7 @@ All images show made-up sample data.
 
 1. In Home Assistant open **HACS → ⋮ → Custom repositories**.
 2. Add `https://github.com/M-Rapske/fritzbox-cards` with type **Dashboard**.
-3. Download **FRITZ!Box Karten** and reload the page.
+3. Download **FB Cards** and reload the page.
 
 If HACS does not register the resource itself, add it under **Settings → Dashboards → ⋮ → Resources** as a JavaScript module:
 

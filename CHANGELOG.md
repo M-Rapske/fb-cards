@@ -1,5 +1,17 @@
 # Changelog / Änderungen
 
+## 2.5.1
+
+**English**
+
+- New name: FB Cards – Cards for FRITZ!Box Tools (previously FRITZ!Box Karten)
+- Card types, file name and repository stay the same, dashboards keep working
+
+**Deutsch**
+
+- Neuer Name: FB Cards – Cards for FRITZ!Box Tools (bisher FRITZ!Box Karten)
+- Kartentypen, Dateiname und Repository bleiben gleich, Dashboards laufen weiter
+
 ## 2.5.0
 
 **English**
