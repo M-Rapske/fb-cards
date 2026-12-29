@@ -14,13 +14,15 @@
 
 # FRITZ!Box Karten
 
-Zehn Dashboard-Karten für die Home-Assistant-Integration [FRITZ!Box Tools](https://www.home-assistant.io/integrations/fritz/). Sie zeigen, welches Gerät wo verbunden ist, finden schlechte Verbindungen und helfen beim Aufräumen. Alle Entitäten werden automatisch erkannt.
+Elf Dashboard-Karten für die Home-Assistant-Integration [FRITZ!Box Tools](https://www.home-assistant.io/integrations/fritz/). Sie zeigen, welches Gerät wo verbunden ist, finden schlechte Verbindungen und helfen beim Aufräumen. Alle Entitäten werden automatisch erkannt.
 
-> **English:** Ten dashboard cards for the FRITZ!Box Tools integration: network health, traffic, line quality, connected devices per access point, connection diagnostics, device management and controls. Entities are detected automatically. The user interface is currently in German only.
+> **English:** Eleven dashboard cards for the FRITZ!Box Tools integration: network health, traffic, line quality, connected devices per access point, connection diagnostics, IP address plan, device management and controls. Entities are detected automatically. The user interface is currently in German only.
 
 ![Überblick](images/ueberblick.png)
 
 ![Verbindungen](images/verbindungen.png)
+
+![IP-Adressen](images/ip-adressen.png)
 
 <p align="center"><img src="images/geraete.png" alt="Geräteverwaltung" width="340"> <img src="images/verlauf.png" alt="Verbindungsverlauf eines Geräts" width="340"></p>
 
@@ -65,10 +67,11 @@ Den Inhalt von [`dashboards/fritzbox-dashboard.yaml`](dashboards/fritzbox-dashbo
 | `custom:fritz-internet-card` | Status, Durchsatz, IP-Adressen, Neu verbinden | `hide_ip` |
 | `custom:fritz-traffic-card` | Verlauf, Tagesvolumen, Hochrechnung | `hours` |
 | `custom:fritz-line-card` | Tarifabgleich, Störabstand, Dämpfung, Neuverbindungen | `tariff_down`, `tariff_up` |
-| `custom:fritz-connections-card` | Radar und Geräte nach Zugangspunkt oder Netzwerk | `group_by`, `signal_ok`, `signal_weak`, `vendor_lookup` |
+| `custom:fritz-connections-card` | Verbindungsbaum nach Zugangspunkt oder Netzwerk | `group_by`, `signal_ok`, `signal_weak`, `vendor_lookup` |
 | `custom:fritz-analysis-card` | Diagnose mit Ursachen und Tipps | `hours`, `signal_ok`, `signal_weak`, `short_drop`, `ignore`, `vendor_lookup` |
 | `custom:fritz-activity-card` | Online-Verlauf, neue Geräte, Ereignisse | `ignore`, `vendor_lookup` |
 | `custom:fritz-devices-card` | Hersteller, unklare Geräte, Aufräumen | `vendor_lookup` |
+| `custom:fritz-ip-card` | Belegungsplan mit festen, dynamischen und freien Adressen, DHCP-Bereich | `dhcp_start`, `dhcp_end`, `reserved`, `vendor_lookup` |
 | `custom:fritz-control-card` | WLAN, Gäste-QR-Code, Internetzugang, Ports, Rufumleitungen | `sections` |
 | `custom:fritz-system-card` | Firmware, Temperatur, Neustart | – |
 
@@ -85,6 +88,8 @@ Alle Optionen sind freiwillig und im visuellen Editor einstellbar. Jede Karte ke
 | `tariff_down`, `tariff_up` | Gebuchte Geschwindigkeit in Mbit/s | – |
 | `hide_ip` | Öffentliche IP-Adresse erst nach Antippen zeigen | `false` |
 | `sections` | Auswahl aus `wifi`, `guest`, `access`, `ports`, `calls` | alle |
+| `dhcp_start`, `dhcp_end` | DHCP-Bereich, letzte Zahl der IP-Adresse | `20`, `200` |
+| `reserved` | Weitere belegte Adressen, z. B. `"6": Netzwerk-Switch` | – |
 | `vendor_lookup` | Herstellerliste aus dem Internet laden | `true` |
 
 ```yaml
@@ -97,7 +102,7 @@ tariff_up: 40
 
 Die Karten laufen im Browser und lesen ausschließlich Daten aus Home Assistant. Eine Ausnahme gibt es: Zur Herstellererkennung lädt der Browser einmalig die öffentliche Liste [`oui-data`](https://github.com/silverwind/oui-data) (rund 4 MB, BSD-Lizenz) von `cdn.jsdelivr.net` und erneut, wenn ein unbekanntes MAC-Präfix auftaucht. MAC-Adressen werden nicht übertragen, die Zuordnung geschieht lokal.
 
-- Abschalten: `vendor_lookup: false` bei jeder Karte setzen, die Hersteller nutzt. Das sind Überblick, Verbindungen, Analyse, Aktivität und Geräteverwaltung.
+- Abschalten: `vendor_lookup: false` bei jeder Karte setzen, die Hersteller nutzt. Das sind Überblick, Verbindungen, Analyse, Aktivität, Geräteverwaltung und IP-Adressen.
 - Ohne Internet: die Liste als `/config/www/oui.json` ablegen, sie hat Vorrang.
 
 ## Was die Karten verändern
@@ -108,6 +113,9 @@ Solange die FRITZ!Box ein Gerät in ihrer Liste führt, bleibt es auch für die 
 
 ## Grenzen
 
+- Den DHCP-Bereich und in der FRITZ!Box fest zugewiesene Adressen liefert die Integration nicht. Der Bereich wird in der Karte eingetragen, feste Adressen innerhalb des Bereichs werden dort markiert (Label „Feste IP“ in Home Assistant).
+- „Frei“ bedeutet, dass die FRITZ!Box kein Gerät mit dieser Adresse kennt.
+- Der Belegungsplan zeigt Netze mit 254 Adressen (Subnetzmaske 255.255.255.0).
 - Funkband (2,4 oder 5 GHz) je Gerät und die Anbindung der Repeater untereinander liefert die Integration nicht.
 - Wechsel des Zugangspunkts werden stichprobenartig aus dem Verlauf gelesen. Zeiten sind ungefähr, sehr kurze Wechsel können fehlen.
 - Der Verlauf reicht nur so weit zurück wie der Recorder von Home Assistant, normalerweise 10 Tage.

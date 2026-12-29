@@ -1,6 +1,6 @@
 /**
- * FRITZ!Box Karten für Home Assistant – v2.1.0
- * Zehn Lovelace-Karten für die Integration "FRITZ!Box Tools" (Domain: fritz).
+ * FRITZ!Box Karten für Home Assistant – v2.2.0
+ * Elf Lovelace-Karten für die Integration "FRITZ!Box Tools" (Domain: fritz).
  * https://github.com/M-Rapske/fritzbox-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
  *
@@ -8,15 +8,16 @@
  *   custom:fritz-internet-card      Status, Durchsatz, IP-Adressen, Neu verbinden
  *   custom:fritz-traffic-card       Verlauf, Tagesvolumen, Hochrechnung
  *   custom:fritz-line-card          Tarifabgleich, Leitungsqualität, Neuverbindungen
- *   custom:fritz-connections-card   Radar und Geräte nach Zugangspunkt / Netzwerk
+ *   custom:fritz-connections-card   Verbindungsbaum nach Zugangspunkt / Netzwerk
  *   custom:fritz-analysis-card      Diagnose schlechter Verbindungen
  *   custom:fritz-activity-card      Online-Verlauf, neue Geräte, Ereignisse
  *   custom:fritz-devices-card       Hersteller, unbekannte Geräte, Aufräumen
+ *   custom:fritz-ip-card            IP-Adressen, DHCP-Bereich, freie Adressen
  *   custom:fritz-control-card       WLAN, Gäste-QR, Internetzugang, Ports, Rufumleitung
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.1.0';
+  const VERSION = '2.2.0';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
   /* ───────────── Hilfen ───────────── */
@@ -74,6 +75,13 @@
     phone: '<path d="M6 3h3l2 5-2.500 1.500a11 11 0 006 6L16 13l5 2v3c0 2-1.500 3-3 3C10 21 3 14 3 6c0-1.500 1-3 3-3z"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 3.500-7 8-7s8 2 8 7"/>',
     tick: '<path d="M5 12.5l4.500 4.500L19 7.500"/>',
+    pin: '<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/>',
+    phone2: '<rect x="7" y="2.500" width="10" height="19" rx="2.500"/><path d="M11 18.500h2"/>', tablet: '<rect x="4.500" y="3" width="15" height="18" rx="2.500"/><path d="M11 18h2"/>',
+    laptop: '<rect x="4.500" y="5" width="15" height="10.500" rx="1.500"/><path d="M2.500 19h19"/>', tv: '<rect x="2.500" y="4.500" width="19" height="12.500" rx="2"/><path d="M8 20.500h8"/>',
+    printer: '<path d="M7 8V3.500h10V8M7 17H4V9.500A1.500 1.500 0 015.500 8h13A1.500 1.500 0 0120 9.500V17h-3"/><path d="M7 14h10v6.500H7z"/>', cam: '<rect x="2.500" y="6.500" width="13" height="11" rx="2"/><path d="M15.500 11l6-3v8l-6-3"/>',
+    speaker: '<rect x="6" y="2.500" width="12" height="19" rx="2.500"/><circle cx="12" cy="14.500" r="3.500"/><path d="M12 6.800v.1"/>', server: '<rect x="3.500" y="4" width="17" height="7" rx="2"/><rect x="3.500" y="13" width="17" height="7" rx="2"/><path d="M7.500 7.500v.1M7.500 16.500v.1"/>',
+    game: '<rect x="2.500" y="7" width="19" height="10.500" rx="5"/><path d="M8 10.200v4M6 12.200h4M15.500 11.200v.1M17.500 13.400v.1"/>', robot: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="9.500" r="2.500"/><path d="M5 16h14"/>',
+    thermo: '<path d="M10 14V5.500a2 2 0 014 0V14a4 4 0 11-4 0z"/><path d="M12 10v7"/>', bulb: '<path d="M9 17c0-2.500-3-3.500-3-7.500a6 6 0 0112 0c0 4-3 5-3 7.500zM10 20.500h4"/>', plug: '<path d="M8.500 3v5M15.500 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/>',
     help: '<path d="M8.500 9a3.600 3.600 0 117 1c0 2.500-3.500 2.700-3.500 5M12 18.800v.1"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     eye: '<path d="M2 12c3-5 6.500-7 10-7s7 2 10 7c-3 5-6.500 7-10 7s-7-2-10-7z"/><circle cx="12" cy="12" r="3"/>',
@@ -390,7 +398,9 @@
     [/fire.?tv|kindle|echo|amazon/i, 'Amazon-Gerät, etwa Echo oder Fire TV'], [/chromecast|google.?(home|nest)|nest/i, 'Google-Lautsprecher oder Chromecast'], [/sonos/i, 'Sonos-Lautsprecher'], [/playstation|nintendo|xbox/i, 'Spielkonsole'], [/synology|diskstation|qnap/i, 'NAS'], [/raspberry/i, 'Raspberry Pi'],
     [/brother|canon|epson|kyocera|printer|drucker/i, 'Drucker'], [/bravia|webos|lgwebostv|samsung.?tv|smart.?tv/i, 'Fernseher'], [/roborock|dreame|roomba|irobot|ecovacs/i, 'Saugroboter'], [/hikvision|dahua|reolink|camera|kamera/i, 'Kamera'], [/vmware|qemu|virtualbox|proxmox/i, 'Virtuelle Maschine'], [/^(desktop|laptop)-/i, 'Windows-PC'], [/android|galaxy|pixel|redmi|oneplus/i, 'Android-Gerät'], [/espressif/i, 'Smart-Home-Gerät (ESP-Chip)'], [/signify|philips light/i, 'Hue-Beleuchtung']];
   const GENERIC = [/^pc[-_.]?([0-9a-f]{1,3}[-_.:]){2,}/i, /^([0-9a-f]{2}[-_.:]?){5}[0-9a-f]{2}$/i, /^\d+([-.]\d+){3}$/, /^(android|esp|espressif|device|wlan|host)[-_]?[0-9a-f]{4,}$/i, /^(unknown|unbekannt|localhost|espressif|android|wlan0|null|none|\*|-)?$/i];
-  let knownLabel = 'bekannt';
+  let knownLabel = 'bekannt', fixedLabel = 'feste_ip';
+  const FIXED = 'Feste IP';
+  const isFixed = (hass, key) => (hass.devices?.[key]?.labels || []).includes(fixedLabel);
   const KNOWN = 'Bekannt', TRACKED = 'FRITZ!Box Tracked device';
   function identity(hass, c) {
     const dev = hass.devices?.[c.key], m = hex(c.mac), random = isRandom(c.mac), vendor = oui.map[m.slice(0, 6)] || '';
@@ -402,6 +412,10 @@
     const born = (dev?.created_at || 0) * 1000;
     return { maker, vendor, random, hint, sure: !!other?.model, generic, marked, known, unclear: !known && (generic || (random && !hint.length) || (born > Date.now() - 7 * DAY && born > 1e12)), born: born > 1e12 ? born : null, other };
   }
+  const GLYPH = [['tablet', /ipad|tablet|kindle|galaxy.?tab/i], ['cam', /kamera|camera|cam\b|webcam|reolink|hikvision|dahua|klingel|doorbell/i], ['speaker', /lautsprecher|speaker|sonos|echo|homepod|google.?home|nest|radio|receiver|soundbar/i], ['tv', /fernseh|tv\b|bravia|webos|chromecast|fire.?tv/i], ['game', /konsole|playstation|\bps[45]\b|xbox|nintendo|switch.?(oled|lite)/i],
+    ['printer', /drucker|printer|brother|canon|epson|kyocera|officejet|laserjet/i], ['server', /\bnas\b|server|synology|diskstation|qnap|raspberry|home.?assistant|proxmox|virtuell/i], ['robot', /saug|wisch|robo(t|rock)|roomba|dreame|mäher/i], ['laptop', /notebook|laptop|macbook|desktop|windows|\bpc\b|^pc[-_\d]|imac|\bmac\b/i], ['phone2', /phone|handy|smartphone|android|pixel|galaxy|redmi|oneplus/i],
+    ['thermo', /thermostat|heiz|klima|temperatur|wärme/i], ['bulb', /lampe|licht|light|hue|leuchte|wled/i], ['plug', /steckdose|plug|shelly|tasmota|esp|smart-home|tuya|wallbox|wasch|trockner|spülmaschine|kühl|zähler|solar|wechselrichter/i]];
+  const glyph = (c, i) => (!i?.generic && GLYPH.find(([, re]) => re.test(c.name))?.[0]) || GLYPH.find(([, re]) => re.test(`${i?.hint || ''} ${i?.maker || ''}`))?.[0] || (c.kind === 'lan' ? 'lan' : 'wifi');
   let macC = {};
   const macIndex = (hass) => {
     if (macC.d === hass.devices) return macC.m;
@@ -483,9 +497,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 .scale .tr{position:relative;display:flex;gap:3px;height:8px;margin:14px 0 6px}.scale .tr i{border-radius:4px;opacity:.38}.scale .tr .p{position:absolute;top:-5px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--tx);border:4px solid var(--sf);box-shadow:0 1px 5px rgba(0,0,0,.35);opacity:1;transition:left .8s var(--ease)}
 .b-good{background:var(--good)}.b-warn{background:var(--warn)}.b-crit{background:var(--crit)}.b-none{background:var(--mu)}
 .week{display:flex;gap:6px}.week div{flex:1;text-align:center;font-size:12.5px;color:var(--mu);min-width:0}.week i{display:flex;align-items:center;justify-content:center;height:46px;border-radius:14px;background:color-mix(in srgb,var(--good) 15%,transparent);margin-bottom:7px;font-style:normal;font-weight:620;color:var(--tx);font-size:15px}.week i.w{background:color-mix(in srgb,var(--warn) 28%,transparent)}.week i.c{background:color-mix(in srgb,var(--crit) 24%,transparent)}.week i.n{background:var(--fill)}
-.split{display:grid;grid-template-columns:minmax(0,1fr);gap:30px;margin-top:24px}.orbit{width:100%;max-width:400px;margin:0 auto;display:block;overflow:visible}.orbit .o{fill:none;stroke:var(--hl);stroke-width:1.2}.orbit .ot{fill:var(--mu);font-size:11.5px;text-anchor:middle}.orbit .bgt{stroke:var(--sf);stroke-width:7;paint-order:stroke;stroke-linejoin:round}
-.dot{cursor:pointer;outline:none}.dot circle{stroke-width:2;stroke:currentColor;fill:color-mix(in srgb,currentColor 17%,var(--sf));transition:r .2s var(--ease)}.dot text{fill:var(--tx);font-size:10.5px;font-weight:620;text-anchor:middle;pointer-events:none}.dot:focus-visible circle{stroke-width:4}
-.orbit .ctr{fill:var(--tx)}.orbit .ctt{fill:var(--sf);font-size:20px;font-weight:660;text-anchor:middle}
+.tree{position:relative;margin-top:22px}.tree>svg{position:absolute;inset:0;overflow:visible;pointer-events:none}.tree path{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}.tree path.trunk{stroke:var(--fill2);stroke-width:3}.tree path.mid{stroke-width:2.4;stroke-dasharray:8 6}.tree path.weak{stroke-width:2;stroke-dasharray:2 6}
+.hub{position:absolute;display:flex;align-items:center;gap:12px;padding:0 20px 0 16px;height:56px;border-radius:20px;background:var(--tx);color:var(--sf);min-width:0;max-width:100%}.hub b{font-weight:620;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.hub .cap{color:inherit;opacity:.72;display:block;line-height:1.3}
+.nd{position:absolute;display:flex;align-items:center;gap:12px;height:54px;padding:0 14px 0 8px;border-radius:18px;background:var(--fill);min-width:0;transition:background .2s}.nd:hover{background:var(--fill2)}.nd.off{opacity:.62}.nd .g{width:38px;height:38px;border-radius:13px;display:flex;align-items:center;justify-content:center;flex:none;background:color-mix(in srgb,currentColor 15%,transparent)}.nd .m{flex:1;min-width:0;line-height:1.22}.nd .m b{font-weight:600;font-size:14.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}.nd .m .cap{display:block;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nd.more{justify-content:center;font-weight:570;font-size:14px;padding:0 14px}
+.lines{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:20px;font-size:13px;color:var(--mu)}.lines span{display:flex;align-items:center;gap:8px}.lines svg{width:28px;height:6px}.lines path{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}
+.ipm{display:grid;grid-template-columns:repeat(10,1fr);margin:18px -2px 0}.ipc{padding:2px;height:36px;min-width:0}.ipc.d{background:color-mix(in srgb,var(--s2) 17%,transparent)}.ipc.d0{border-radius:12px 0 0 12px}.ipc.d1{border-radius:0 12px 12px 0}.ipc i{display:flex;align-items:center;justify-content:center;height:100%;border-radius:9px;font-style:normal;font-size:12px;color:var(--mu);background:var(--fill)}.ipc.d i{background:none}.ipc i.fix,.ipc.d i.fix{background:color-mix(in srgb,var(--s3) 48%,var(--sf));color:var(--tx);font-weight:640}.ipc i.dyn,.ipc.d i.dyn{background:color-mix(in srgb,var(--s1) 42%,var(--sf));color:var(--tx);font-weight:640}.ipc i.box,.ipc.d i.box{background:var(--tx);color:var(--sf);font-weight:640}.ipc i.gone,.ipc.d i.gone{background:var(--sf);box-shadow:inset 0 0 0 2px var(--s1)}.ipc i.gone.fix,.ipc.d i.gone.fix{box-shadow:inset 0 0 0 2px var(--s3)}.ipc i.dup,.ipc.d i.dup{background:var(--crit);color:#fff}.ipc i.no{background:none;opacity:.35}button.ipc:hover i{outline:2px solid var(--tx);outline-offset:-2px}.ipc[aria-pressed=true] i{outline:3px solid var(--tx);outline-offset:-2px}
+.ipl{display:flex;flex-wrap:wrap;gap:10px 20px;font-size:13px;color:var(--mu)}.ipl span{display:flex;align-items:center;gap:8px}.ipl i{width:16px;height:16px;border-radius:5px;flex:none}
+.ipr{display:flex;align-items:center;border-radius:20px;background:var(--fill);min-width:0}.ipr>.o{flex:1;display:flex;align-items:center;gap:14px;padding:12px 6px 12px 12px;min-width:0;min-height:68px}.ipr .n{min-width:52px;height:40px;padding:0 8px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-weight:640;flex:none;background:color-mix(in srgb,currentColor 18%,transparent)}.ipr .n span{color:var(--tx)}.ipr .m{min-width:0;flex:1}.ipr .m b{display:block;font-weight:600;overflow-wrap:anywhere;line-height:1.3}.ipr.gone .o{opacity:.62}.pin{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--mu);flex:none;margin-right:8px;opacity:.55}.pin:hover{background:var(--fill2)}.pin[aria-pressed=true]{color:var(--s3);opacity:1}.pin[aria-pressed=true] .i{fill:currentColor;fill-opacity:.25}
+.free{grid-column:1/-1;display:flex;gap:14px;align-items:center;padding:7px 16px;font-size:14px;color:var(--mu)}.free::after{content:"";flex:1;border-top:2px dotted var(--hl)}.rng{padding:20px;border-radius:26px;background:color-mix(in srgb,var(--s2) 9%,transparent)}.rng .ipr{background:var(--sf)}.rng .free::after{border-color:color-mix(in srgb,var(--s2) 45%,transparent)}
 .devs{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:10px;align-content:start}
 .dev{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:20px;background:var(--fill);min-height:72px;min-width:0;width:100%;transition:background .2s,transform .2s}.dev:hover{background:var(--fill2)}.dev:active{transform:scale(.985)}.dev .m{flex:1;min-width:0}.dev .m b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dev .m .cap{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dev.off{opacity:.6}
 .score{font-size:19px;font-weight:640;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;background:color-mix(in srgb,currentColor 15%,transparent)}.score span{color:var(--tx);font-size:16px}
@@ -506,13 +525,13 @@ dialog[open]{animation:in .32s var(--ease)}@keyframes in{from{opacity:0;transfor
 .chk{width:26px;height:26px;border-radius:9px;border:2px solid var(--mu);flex:none;display:flex;align-items:center;justify-content:center;color:transparent}.chk .i{width:18px;height:18px;stroke-width:3}.dev[aria-checked=true] .chk{background:var(--ac);border-color:var(--ac);color:#fff}.dev[aria-checked=true]{background:color-mix(in srgb,var(--ac) 14%,transparent)}
 .dev .m .cap.wr{white-space:normal}.tagq{width:44px;height:44px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--warn) 22%,transparent)}.tagq.k{background:var(--fill2)}
 ul{margin:0;padding-left:20px}li{margin:8px 0}
-@container (min-width:760px){.split.duo{grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:44px;align-items:start}}
-@container (max-width:520px){ha-card{padding:22px 20px}.chips{margin:0 -20px;padding:3px 20px}.big{font-size:34px}.big small{display:block;margin:2px 0 0;font-size:14px}.flows{gap:20px}.hero{grid-template-columns:1fr;gap:26px}.hero>svg{max-width:210px;margin:0 auto}.hero h2{font-size:28px}.hd .seg{width:100%}.hd .seg button{flex:1;text-align:center;padding:7px 4px}.tgs{gap:10px}.tgs>*{flex-basis:calc(50% - 5px)}.tgs.w>*{flex-basis:100%}.legend{justify-content:space-between;gap:14px}.tiles{gap:10px}.tiles>*{flex-basis:calc(50% - 5px)}.tile{padding:15px 16px}}
+@container (min-width:700px){.ipm{grid-template-columns:repeat(20,1fr)}.ipc{height:42px}.free{grid-column:auto;border:2px dashed var(--hl);border-radius:20px;min-height:68px;padding:7px 18px}.free::after{display:none}.rng .free{border-color:color-mix(in srgb,var(--s2) 45%,transparent)}}
+@container (max-width:520px){ha-card{padding:22px 20px}.chips{margin:0 -20px;padding:3px 20px}.big{font-size:34px}.big small{display:block;margin:2px 0 0;font-size:14px}.flows{gap:20px}.hero{grid-template-columns:1fr;gap:26px}.hero>svg{max-width:210px;margin:0 auto}.hero h2{font-size:28px}.hd .seg{width:100%}.hd .seg button{flex:1;text-align:center;padding:7px 4px}.tgs{gap:10px}.tgs>*{flex-basis:calc(50% - 5px)}.tgs.w>*{flex-basis:100%}.rng{margin:0 -10px;padding:16px 10px}.legend{justify-content:space-between;gap:14px}.tiles{gap:10px}.tiles>*{flex-basis:calc(50% - 5px)}.tile{padding:15px 16px}}
 @media (max-width:600px){dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:30px 30px 0 0;padding:26px 22px calc(26px + env(safe-area-inset-bottom))}dialog .hd{top:-26px;margin:-26px -22px 0;padding:26px 22px 18px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 
   /* ───────────── Basisklasse ───────────── */
-  const FORM_LABEL = { title: 'Titel', box: 'FRITZ!Box (leer = automatisch)', hide_ip: 'Öffentliche IP-Adresse verbergen', hours: 'Zeitraum beim Öffnen', group_by: 'Gruppieren nach', signal_ok: 'Signal gut ab (dBm)', signal_weak: 'Signal schwach unter (dBm)', short_drop: 'Als Aussetzer zählen: offline kürzer als (Min.)', sections: 'Bereiche', ignore: 'Diese Geräte nicht auswerten', tariff_down: 'Gebuchter Download', tariff_up: 'Gebuchter Upload', vendor_lookup: 'Herstellerliste aus dem Internet laden' };
+  const FORM_LABEL = { title: 'Titel', box: 'FRITZ!Box (leer = automatisch)', hide_ip: 'Öffentliche IP-Adresse verbergen', hours: 'Zeitraum beim Öffnen', group_by: 'Gruppieren nach', signal_ok: 'Signal gut ab (dBm)', signal_weak: 'Signal schwach unter (dBm)', short_drop: 'Als Aussetzer zählen: offline kürzer als (Min.)', sections: 'Bereiche', ignore: 'Diese Geräte nicht auswerten', tariff_down: 'Gebuchter Download', tariff_up: 'Gebuchter Upload', vendor_lookup: 'Herstellerliste aus dem Internet laden', dhcp_start: 'DHCP-Bereich ab (letzte Zahl der IP)', dhcp_end: 'DHCP-Bereich bis (letzte Zahl der IP)', reserved: 'Weitere reservierte Adressen (IP: Name)' };
   const num_ = (min, max, u) => ({ number: { min, max, mode: 'box', unit_of_measurement: u } });
   const opts = (o, multiple = false) => ({ select: { multiple, mode: 'dropdown', options: Object.entries(o).map(([value, label]) => ({ value, label })) } });
   const THRESH = [{ name: 'signal_ok', selector: num_(-90, -40, 'dBm') }, { name: 'signal_weak', selector: num_(-95, -50, 'dBm') }];
@@ -610,20 +629,22 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       else if (a === 'flip') this.ui[v] = !this.ui[v];
       else if (a === 'range') { this.ui.range = Number(v); this.data = null; this.draw(); this.maybeLoad(true); return; }
       else if (a === 'rename') { const n = this.shadowRoot.querySelector('input[name=nm]')?.value.trim(); this.ws({ type: 'config/device_registry/update', device_id: v, name_by_user: n || null }, 'name'); return; }
-      else if (a === 'known') { this.markKnown(v); return; }
+      else if (a === 'known') { this.mark(v, KNOWN, 'mdi:check-decagram', 'green', 'known'); return; }
+      else if (a === 'fixed') { this.mark(v, FIXED, 'mdi:pin', 'teal', 'fixed'); return; }
       else if (a === 'days') { this.ui.days = Number(v); this.loadVisits(); }
       else if (a === 'sheet') { this.ui.sheet = v; this.ui.done = null; this.fail = null; this.ui.days = 7; if (this.cfg.vendor_lookup !== false) loadVendors(clientList(this.hass, this.m).map((c) => c.mac)); this.loadVisits(); this.dlg.scrollTop = 0; if (!this.data?.D) this.insight().then((D) => { this.sheetD = D; this.draw(); }).catch(() => {}); }
       else this.ui[a] = v;
       this.draw();
     }
     async ws(msg, done) { this.fail = null; try { const r = await this.hass.callWS(msg); this.ui.done = done; this.draw(); return r ?? true; } catch (e) { this.fail = e?.message || String(e); this.draw(); return null; } }
-    // Das Label „Bekannt“ liegt in Home Assistant und gilt damit auf allen Geräten und in Automationen
-    async markKnown(key) {
+    // Die Labels „Bekannt“ und „Feste IP“ liegen in Home Assistant und gelten damit auf allen Geräten und in Automationen
+    async mark(key, name, ic, color, done) {
       const d = this.hass.devices?.[key]; if (!d) return;
       const all = await this.ws({ type: 'config/label_registry/list' }); if (!all) return;
-      let l = all.find((x) => x.name === KNOWN); if (!l) l = await this.ws({ type: 'config/label_registry/create', name: KNOWN, icon: 'mdi:check-decagram', color: 'green' }); if (!l) return; knownLabel = l.label_id;
+      let l = all.find((x) => x.name === name); if (!l) l = await this.ws({ type: 'config/label_registry/create', name, icon: ic, color }); if (!l) return;
+      if (name === KNOWN) knownLabel = l.label_id; else fixedLabel = l.label_id;
       const cur = d.labels || [];
-      await this.ws({ type: 'config/device_registry/update', device_id: key, labels: cur.includes(l.label_id) ? cur.filter((x) => x !== l.label_id) : [...cur, l.label_id] }, 'known');
+      await this.ws({ type: 'config/device_registry/update', device_id: key, labels: cur.includes(l.label_id) ? cur.filter((x) => x !== l.label_id) : [...cur, l.label_id] }, done);
     }
     loadVisits() {
       const k = this.ui.sheet, n = this.ui.days || 7, c = clientList(this.hass, this.m).find((x) => x.key === k); this.vis = null; if (!c) return;
@@ -666,7 +687,7 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       ${sp ? sec('Signalverlauf', `<div class="k1">${sp}</div>`, `${nf(h.min)} bis ${nf(h.max)} dBm`) : ''}
       ${h?.drops.length ? sec('Aussetzer', `<div class="feed">${h.drops.slice(-4).reverse().map((d) => `<div class="ev warn"><span>${fDate(d.t)}</span><span class="cap">${fDur(d.dur)}</span></div>`).join('')}</div>`, h.drops.length > 4 ? `${h.drops.length} insgesamt` : '') : ''}
       ${a?.tips.length ? sec('Was hilft', `<ul>${a.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`) : ''}
-      ${sec('Netzwerk', `<div class="tiles">${tile('IP-Adresse', esc(c.ip), '', 'sm')}${tile('WLAN-Name', esc(c.ssid), '', 'sm')}${tile('MAC-Adresse', esc(c.mac), '', 'sm mac')}${tile('Hostname', esc(c.host), '', 'sm')}</div>`)}
+      ${sec('Netzwerk', `<div class="tiles">${tile('IP-Adresse', esc(c.ip), '', 'sm')}${tile('WLAN-Name', esc(c.ssid), '', 'sm')}${tile('MAC-Adresse', esc(c.mac), '', 'sm mac')}${tile('Hostname', esc(c.host), '', 'sm')}</div>${this.admin && c.ip && this.hass.devices?.[c.key] ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="fixed" data-v="${esc(c.key)}">${icon('pin')}${isFixed(this.hass, c.key) ? 'Feste IP, Markierung entfernen' : 'Als feste IP markieren'}</button></div>` : ''}`)}
       ${c.r.internet_access ? `<div class="sec">${this.toggle(c.r.internet_access, 'Internetzugang', '', 'globe', 'rw')}</div>` : ''}
       <div class="btns"><button class="btn" data-act="more" data-v="${c.r.signal_strength || c.tracker}">${icon('chart')}Verlauf öffnen</button>${c.r.wake_on_lan ? `<button class="btn" data-act="wol" data-v="${c.r.wake_on_lan}">${icon('power')}${this.ui.sent === c.r.wake_on_lan ? 'Wecksignal gesendet' : 'Aufwecken'}</button>` : ''}</div>${this.failNote()}`;
     }
@@ -829,22 +850,33 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     static form = [{ name: 'group_by', selector: opts({ ap: 'Zugangspunkt', net: 'Netzwerk' }) }, ...THRESH];
     init() { this.ui.group = this.cfg.group_by === 'net' ? 'net' : 'ap'; this.ui.show ??= 'online'; this.ui.pick = ''; }
     getCardSize() { return 14; }
-    // Radar: je weiter außen, desto schwächer das Signal
-    orbit(list, name) {
-      const lab = (c) => { const w = c.name.trim().split(/[\s\-_.]+/).filter(Boolean); return ((w[0]?.[0] || '?') + (w.length > 1 ? w[w.length - 1][0] : w[0]?.[1] || '')).toUpperCase(); };
-      const sets = [['LAN', (c) => c.kind === 'lan'], ['Signal gut', (c) => c.kind !== 'lan' && sigLevel(c.signal, this.cfg)?.n >= 3], ['mittel', (c) => c.kind !== 'lan' && sigLevel(c.signal, this.cfg)?.n === 2], ['schwach', (c) => c.kind !== 'lan' && sigLevel(c.signal, this.cfg)?.n === 1], ['ohne Messwert', (c) => c.kind !== 'lan' && c.signal == null]].map(([l, f]) => [l, list.filter(f)]).filter(([, d]) => d.length);
-      if (!sets.length) return '';
-      const r0 = sets.length === 1 ? 120 : sets.length === 2 ? 96 : 66, step = sets.length > 1 ? (178 - r0) / (sets.length - 1) : 0, R = step ? Math.min(17, step / 2 - 1.5) : 17; let out = '', dots = '';
-      sets.forEach(([l, d], i) => {
-        const r = r0 + step * i, max = Math.max(3, Math.floor(2 * Math.PI * r / (2 * R + 5)) - 1), show = d.length > max ? d.slice(0, max - 1) : d, rest = d.length - show.length, n = show.length + (rest ? 1 : 0);
-        out += `<circle class="o" cx="200" cy="200" r="${r}"/>`;
-        // Oben bleibt Platz für die Beschriftung des Rings
-        const gap = Math.min(1.1, 50 / r), pos = (k) => { const a = -Math.PI / 2 + gap + (2 * Math.PI - 2 * gap) * (n === 1 ? [0.5, 0.28, 0.72, 0.4, 0.6][i] : k / (n - 1) * 0.94 + 0.03); return [200 + r * Math.cos(a), 200 + r * Math.sin(a)]; };
-        show.forEach((c, k) => { const [x, y] = pos(k), cl = c.kind === 'lan' ? 'k3' : sigLevel(c.signal, this.cfg) ? 'c-' + sigLevel(c.signal, this.cfg).c : 'c-none'; dots += `<g class="dot ${cl}" data-k="o-${esc(c.key)}" tabindex="0" role="button" aria-label="${esc(c.name)}, ${esc(l)}" data-act="sheet" data-v="${esc(c.key)}"><title>${esc(c.name)}</title><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${R.toFixed(1)}"/><text x="${x.toFixed(1)}" y="${(y + 3.7).toFixed(1)}">${esc(lab(c))}</text></g>`; });
-        if (rest) { const [x, y] = pos(n - 1); dots += `<text class="ot" x="${x}" y="${y + 4}">+${rest}</text>`; }
-        dots += `<text class="ot bgt" x="200" y="${200 - r + 4}">${l}</text>`;
-      });
-      return `<svg class="orbit" viewBox="0 0 400 400" role="group" aria-label="${esc(name)}, Geräte nach Signalstärke">${out}<circle class="ctr" cx="200" cy="200" r="33"/><text class="ctt" x="200" y="207">${list.length}</text>${dots}</svg>`;
+    // Verbindungsbaum: links und rechts vom Zugangspunkt, auf schmalen Karten darunter
+    tree(groups, sub, full) {
+      const w = Math.max(260, this.w || 400), wide = w >= 740, H = 62, max = full ? 1e9 : wide ? 12 : 6; let y = 0, lines = '', html = '';
+      const rank = (c) => (c.online ? 0 : 1000) + (c.kind === 'lan' ? 0 : c.signal == null ? 500 : -c.signal);
+      const style = (c) => { const l = c.online && c.kind !== 'lan' ? sigLevel(c.signal, this.cfg) : null; return !c.online ? ['c-none', 'weak'] : c.kind === 'lan' ? ['k3', ''] : !l ? ['c-none', ''] : l.n >= 3 ? ['c-good', ''] : l.n === 2 ? ['c-warn', 'mid'] : ['c-crit', 'weak']; };
+      const pill = (c, x, yy, ww) => { const [k] = style(c); return `<button class="nd ${c.online ? '' : 'off'}" data-k="n-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}" title="${esc(c.name)}" style="left:${x}px;top:${yy}px;width:${ww}px"><span class="g ${k}">${icon(glyph(c, c.ident))}</span><span class="m"><b>${esc(c.name)}</b><span class="cap">${esc(sub(c, wide))}</span></span>${c.online && c.kind !== 'lan' ? bars(c.signal, this.cfg) : ''}</button>`; };
+      for (const [g, all] of groups) {
+        const L = [...all].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de')), cut = L.length > max ? L.slice(0, max - 1) : L, rest = L.length - cut.length, n = cut.length + (rest ? 1 : 0);
+        const wl = all.filter((c) => c.kind === 'wlan').length, la = all.filter((c) => c.kind === 'lan').length, info = [wl && `${wl} WLAN`, la && `${la} LAN`].filter(Boolean).join(' · ') || plural(all.length, 'Gerät', 'Geräte');
+        const hub = (x, yy, ww) => `<div class="hub" data-k="h-${esc(g)}" style="left:${x}px;top:${yy}px;${ww ? `width:${ww}px` : ''}">${icon(this.ui.group === 'net' ? (g === 'LAN' ? 'lan' : 'wifi') : 'box')}<span style="min-width:0"><b>${esc(g)}</b><span class="cap">${info}</span></span></div>`;
+        const more = (x, yy, ww) => `<button class="nd more" data-k="m-${esc(g)}" data-act="pick" data-v="${esc(g)}" style="left:${x}px;top:${yy}px;width:${ww}px">${rest} weitere anzeigen</button>`;
+        if (wide) {
+          const half = Math.ceil(n / 2), hw = Math.min(250, w * .25), gap = Math.min(110, w * .085), pw = (w - hw - 2 * gap) / 2, bh = Math.max(1, half) * H - 8, cy = y + bh / 2;
+          for (let i = 0; i < n; i++) {
+            const left = i < half, cnt = left ? half : n - half, k = left ? i : i - half, yy = y + (bh - (cnt * H - 8)) / 2 + k * H, my = yy + 27, x = left ? 0 : w - pw, a = left ? pw : w - pw, b = left ? pw + gap : w - pw - gap, sy = cy + (cnt > 1 ? (k / (cnt - 1) - .5) * 28 : 0), [col, ls] = i < cut.length ? style(cut[i]) : ['c-none', 'weak'];
+            lines += `<path class="${col} ${ls}" d="M${b} ${sy.toFixed(1)}C${(a + b) / 2} ${sy.toFixed(1)} ${(a + b) / 2} ${my} ${a} ${my}"/>`;
+            html += i < cut.length ? pill(cut[i], x, yy, pw) : more(x, yy, pw);
+          }
+          html += hub(pw + gap, cy - 28, hw); y += Math.max(bh, 56) + 34;
+        } else {
+          html += hub(0, y, 0); const y0 = y + 56; y = y0 + 10;
+          lines += `<path class="trunk" d="M20 ${y0}V${y + (n - 1) * H + 14}"/>`;
+          for (let i = 0; i < n; i++) { const my = y + 27, [col, ls] = i < cut.length ? style(cut[i]) : ['c-none', 'weak']; lines += `<path class="${col} ${ls}" d="M20 ${my - 13}Q20 ${my} 33 ${my}H44"/>`; html += i < cut.length ? pill(cut[i], 44, y, w - 44) : more(44, y, w - 44); y += H; }
+          y += 20;
+        }
+      }
+      return `<div class="tree" style="height:${Math.max(0, y - (wide ? 34 : 28))}px"><svg width="${w}" height="${y}" aria-hidden="true">${lines}</svg>${html}</div>`;
     }
     html() {
       const all = clientList(this.hass, this.m).map((c) => ({ ...c, ident: this.who(c) })), on = all.filter((c) => c.online), u = this.ui, weak = (c) => c.online && sigLevel(c.signal, this.cfg)?.n === 1;
@@ -854,15 +886,16 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       if (u.pick && !groups.some(([g]) => g === u.pick)) u.pick = '';
       const q = (u.q || '').toLowerCase().trim(), F = { online: (c) => c.online, wlan: (c) => c.online && c.kind === 'wlan', lan: (c) => c.online && c.kind === 'lan', weak, offline: (c) => !c.online }, inG = (c) => !u.pick || gk(c) === u.pick, n = (k) => all.filter((c) => F[k](c) && inG(c)).length;
       const list = all.filter((c) => (q || (F[u.show] || F.online)(c)) && inG(c) && (!q || [c.name, c.ip, c.mac, c.host, c.ssid, c.ap, c.ident.maker, c.ident.hint].join(' ').toLowerCase().includes(q)));
-      const lim = u.more || q ? 1e9 : 8, orb = noMesh ? '' : this.orbit(on.filter(inG), u.pick || 'Heimnetz');
-      const sub = (c) => !c.online ? (c.last ? `zuletzt vor ${fDur(since(c.last))}` : 'offline') : [c.ident.generic && (c.ident.maker || c.ident.hint), kindT(c) || c.ip, c.down != null ? fRate(c.down) : c.maxDown != null ? `bis ${fRate(c.maxDown)}` : c.ip].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ');
+      const lim = u.more || q ? 1e9 : 8;
+      const sub = (c, wide) => !c.online ? (c.last ? `zuletzt vor ${fDur(since(c.last))}` : 'offline') : [c.ident.generic && (c.ident.maker || c.ident.hint), c.kind === 'lan' && 'LAN', c.down != null ? fRate(c.down) : c.maxDown != null ? `bis ${fRate(c.maxDown)}` : '', (wide || noMesh) && c.ip].filter(Boolean).join(' · ') || c.ip || kindT(c);
+      const T = [...list.reduce((m, c) => m.set(gk(c), [...(m.get(gk(c)) || []), c]), new Map())], ord = new Map(groups.map(([g], i) => [g, i])); T.sort((a, b) => (ord.get(a[0]) ?? 99) - (ord.get(b[0]) ?? 99));
+      const lg = (k, l, d = '') => `<span><svg viewBox="0 0 28 6" class="${k}" aria-hidden="true"><path d="M2 3H26" ${d ? `stroke-dasharray="${d}"` : ''}/></svg>${l}</span>`;
       return `${this.head('Verbindungen', noMesh ? '' : this.seg('group', u.group, { ap: 'Zugangspunkt', net: 'Netzwerk' }), `${nf(on.length)} von ${nf(all.length)} Geräten online`)}
       ${noMesh ? this.note('Die FRITZ!Box liefert keine Mesh-Informationen, deshalb fehlen Zugangspunkt und Verbindungsart. Ist in den Optionen der Integration die „alte Erkennungsmethode“ aktiv, schalte sie aus.') : this.chips('pick', u.pick, [['', 'Alle', on.length], ...groups.map(([g, k]) => [g, g, k])])}
-      <div class="split ${orb ? 'duo' : ''}">${orb ? `<div>${orb}<div class="cap" style="text-align:center;margin-top:8px">Je weiter außen, desto schwächer das Signal</div></div>` : ''}
-      <div>${this.chips('show', u.show, [['online', 'Online', n('online')], ...(noMesh ? [] : [['wlan', 'WLAN', n('wlan')], ['lan', 'LAN', n('lan')]]), ...(all.some((c) => c.signal != null) ? [['weak', 'Schwach', n('weak')]] : []), ['offline', 'Offline', n('offline')]])}
-        <input type="search" placeholder="Name, Hersteller, IP oder WLAN" aria-label="Geräte suchen">
-        <div class="devs" style="margin-top:18px">${list.slice(0, lim).map((c) => this.dev(c, sub(c), c.online ? bars(c.signal, this.cfg) : '')).join('')}</div>
-        ${list.length ? '' : '<div class="empty">Kein Gerät passt zu dieser Auswahl.</div>'}${!q && list.length > 8 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${u.more ? 'Weniger anzeigen' : `Alle ${list.length} anzeigen`}</button></div>` : ''}</div></div>`;
+      <div style="margin-top:12px">${this.chips('show', u.show, [['online', 'Online', n('online')], ...(noMesh ? [] : [['wlan', 'WLAN', n('wlan')], ['lan', 'LAN', n('lan')]]), ...(all.some((c) => c.signal != null) ? [['weak', 'Schwach', n('weak')]] : []), ['offline', 'Offline', n('offline')]])}</div>
+      <input type="search" placeholder="Name, Hersteller, IP oder WLAN" aria-label="Geräte suchen">
+      ${!list.length ? '<div class="empty">Kein Gerät passt zu dieser Auswahl.</div>' : noMesh ? `<div class="devs" style="margin-top:18px">${list.slice(0, lim).map((c) => this.dev(c, sub(c), '')).join('')}</div>${!q && list.length > 8 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${u.more ? 'Weniger anzeigen' : `Alle ${list.length} anzeigen`}</button></div>` : ''}`
+        : `${this.tree(T, sub, !!(u.pick || q))}${u.show === 'offline' ? '' : `<div class="lines">${lg('k3', 'LAN')}${lg('c-good', 'WLAN gut')}${lg('c-warn', 'mittel', '6 5')}${lg('c-crit', 'schwach', '1 6')}</div>`}`}`;
     }
   }
 
@@ -956,7 +989,7 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     async load() {
       const off = clientList(this.hass, this.m).filter((c) => !c.online), t1 = Date.now(), t0 = t1 - 90 * DAY;
       const [reg, labels, h] = await Promise.all([this.hass.callWS({ type: 'config/entity_registry/list' }), this.hass.callWS({ type: 'config/label_registry/list' }).catch(() => []), history(this.hass, off.map((c) => c.tracker), t0, t1).catch(() => ({}))]);
-      knownLabel = labels.find((l) => l.name === KNOWN)?.label_id || knownLabel;
+      knownLabel = labels.find((l) => l.name === KNOWN)?.label_id || knownLabel; fixedLabel = labels.find((l) => l.name === FIXED)?.label_id || fixedLabel;
       const last = {}; let from = t1;
       for (const c of off) { const r = h[c.tracker] || []; if (r.length) from = Math.min(from, r[0].t); let t = null; r.forEach((x, i) => { if (x.s === 'home') t = r[i + 1]?.t ?? t1; }); last[c.key] = t; }
       return { reg: reg.filter((e) => e.platform === 'fritz'), foreign: new Set(reg.filter((e) => e.platform !== 'fritz' && e.device_id).map((e) => e.device_id)), last, from };
@@ -1012,7 +1045,7 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       const all = clientList(this.hass, this.m).map((c) => ({ ...c, i: this.who(c), seen: c.online ? Date.now() : this.lastSeen(c) })), un = all.filter((c) => c.i.unclear), t = this.ui.tab, q = (this.ui.q || '').toLowerCase().trim();
       if (!all.length) return this.head('Geräteverwaltung') + '<div class="empty">Keine Geräte gefunden. Schalte in den Optionen der Integration die Netzwerkgeräte-Verfolgung ein.</div>';
       const when = (c) => c.online ? `Online${c.ap !== UNKNOWN_AP ? ` über ${c.ap}` : ''}` : c.seen ? `Zuletzt vor ${fDur(Date.now() - c.seen)}${c.ap !== UNKNOWN_AP ? ` über ${c.ap}` : ''}` : 'Offline';
-      const row = (c) => `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}"><span class="tagq ${c.i.unclear ? '' : 'k'}">${icon(c.i.unclear ? 'help' : c.kind === 'lan' ? 'lan' : 'wifi')}</span><span class="m"><b>${esc(c.name)}</b><span class="cap wr">${esc(idText(c.i, c.name))}</span><span class="cap wr">${esc(when(c))}</span></span></button>`;
+      const row = (c) => `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}"><span class="tagq ${c.i.unclear ? '' : 'k'}">${icon(c.i.unclear ? 'help' : glyph(c, c.i))}</span><span class="m"><b>${esc(c.name)}</b><span class="cap wr">${esc(idText(c.i, c.name))}</span><span class="cap wr">${esc(when(c))}</span></span></button>`;
       const sort = { name: (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }), maker: (a, b) => (a.i.maker || 'zzz').localeCompare(b.i.maker || 'zzz', 'de') || a.name.localeCompare(b.name, 'de'), seen: (a, b) => (b.seen || 0) - (a.seen || 0) }[this.ui.sort];
       const L = (t === 'unclear' ? un : all).filter((c) => !q || [c.name, c.host, c.ip, c.mac, c.i.maker, c.i.hint, c.ap].join(' ').toLowerCase().includes(q)).sort(t === 'unclear' ? (a, b) => b.online - a.online || (b.seen || 0) - (a.seen || 0) : sort);
       const list = (x, n) => `<div class="devs" style="margin-top:18px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${x.slice(0, n).map(row).join('')}</div>`;
@@ -1022,16 +1055,85 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     }
   }
 
+  /* ───────────── 11 · IP-Adressen ───────────── */
+  class Ips extends Card {
+    static form = [{ name: 'dhcp_start', selector: num_(1, 254) }, { name: 'dhcp_end', selector: num_(1, 254) }, { name: 'reserved', selector: { object: {} } }];
+    get vendors() { return true; }
+    init() { this.ui.f ??= 'all'; }
+    getCardSize() { return 16; }
+    range() {
+      const o = (v, d) => { const n = Number(String(v ?? '').split('.').pop()); return v != null && v !== '' && n >= 1 && n <= 254 ? n : d; }, a = o(this.cfg.dhcp_start, 20), b = o(this.cfg.dhcp_end, 200);
+      return { a: Math.min(a, b), b: Math.max(a, b), set: this.cfg.dhcp_start != null && this.cfg.dhcp_end != null };
+    }
+    nets() {
+      const M = new Map(), noIp = [], split = (ip) => /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})$/.exec(ip || '');
+      const put = (ip, e) => { const m = split(ip); if (!m || +m[2] > 255) return false; if (!M.has(m[1])) M.set(m[1], new Map()); const N = M.get(m[1]), o = +m[2]; N.set(o, [...(N.get(o) || []), e]); return true; };
+      const seen = new Set(); let home = null;
+      this.m.nodes.forEach((n) => { const ip = /^https?:\/\/(\d+\.\d+\.\d+\.\d+)/.exec(n.dev?.configuration_url || '')?.[1]; if (ip && !seen.has(ip) && put(ip, { t: 'box', name: n.name, online: true })) { seen.add(ip); if (n === this.box) home = split(ip)[1]; } });
+      clientList(this.hass, this.m).forEach((c) => { if (seen.has(c.ip)) return; if (!put(c.ip, { t: 'dev', name: c.name, online: c.online, c })) noIp.push(c); });
+      home ??= [...M].sort((a, b) => b[1].size - a[1].size)[0]?.[0] || '192.168.178';
+      if (!M.has(home)) M.set(home, new Map());
+      // Kennt die Karte die Adresse der Box nicht, gilt .1 als belegt, damit sie nie als frei vorgeschlagen wird
+      if (![...M.get(home).values()].some((l) => l.some((e) => e.t === 'box')) && !M.get(home).has(1)) put(`${home}.1`, { t: 'box', name: 'FRITZ!Box (angenommen)', online: true });
+      const R = this.cfg.reserved; if (R && typeof R === 'object') for (const [k, v] of Object.entries(R)) { const ip = split(k) ? k : /^\d{1,3}$/.test(k) ? `${home}.${k}` : null; if (ip) put(ip, { t: 'res', name: String(v || 'Reserviert'), online: null }); }
+      return { M, home, noIp };
+    }
+    html() {
+      const { M, home, noIp } = this.nets(), net = M.has(this.ui.net) ? this.ui.net : home, N = M.get(net), R = this.range(), isHome = net === home, inD = (o) => isHome && o >= R.a && o <= R.b;
+      const fixed = (e, o) => e.t !== 'dev' || (isHome && !inD(o)) || isFixed(this.hass, e.c.key);
+      const at = (o) => { const l = N.get(o); if (!l) return null; const on = l.filter((e) => e.online !== false), m = (on.length ? on : l)[0]; return { o, l, m, dup: l.filter((e) => e.t === 'dev' && e.online).length > 1, fix: l.some((e) => fixed(e, o)), box: l.some((e) => e.t === 'box'), gone: !on.length }; };
+      const A = Array.from({ length: 254 }, (_, i) => at(i + 1)), used = A.filter(Boolean), free = A.map((x, i) => x ? 0 : i + 1).filter(Boolean), fD = free.filter(inD), fO = free.filter((o) => !inD(o)), size = R.b - R.a + 1, full = (size - fD.length) / size * 100, dups = used.filter((x) => x.dup);
+      const pad = (o) => `.${o}`, F = this.ui.f, q = (this.ui.q || '').toLowerCase().trim(), sel = Number(this.ui.cell) || 0, S = sel ? at(sel) : null;
+      const cell = (o) => {
+        if (o === 0 || o === 255) return `<span class="ipc"><i class="no">${o}</i></span>`;
+        const x = A[o - 1], cl = !x ? '' : x.dup ? 'dup' : x.box ? 'box' : `${x.fix ? 'fix' : 'dyn'} ${x.gone ? 'gone' : ''}`, t = x ? `${x.l.map((e) => e.name).join(', ')}${x.gone ? ', offline' : ''}` : 'frei';
+        return `<button class="ipc ${inD(o) ? 'd' : ''} ${isHome && o === R.a ? 'd0' : ''} ${isHome && o === R.b ? 'd1' : ''}" data-act="cell" data-v="${o}" aria-pressed="${sel === o}" title="${net}.${o}: ${esc(t)}" aria-label="${net}.${o}, ${esc(t)}"><i class="${cl}">${o}</i></button>`;
+      };
+      const hit = (x) => (F === 'all' || F === 'free' ? F === 'all' : F === 'fix' ? x.fix : F === 'dyn' ? !x.fix : x.gone) && (!q || `${net}.${x.o} ${x.l.map((e) => `${e.name} ${e.c?.mac || ''} ${e.c ? this.who(e.c).maker : ''}`).join(' ')}`.toLowerCase().includes(q));
+      const row = (x) => {
+        const e = x.m, i = e.c && this.who(e.c), old = x.l.filter((y) => y !== e), k = x.dup ? 'c-crit' : x.box ? '' : x.fix ? 'k3' : 'k1', can = e.c && this.admin && this.hass.devices?.[e.c.key] && (inD(x.o) || !isHome), mk = e.c && isFixed(this.hass, e.c.key);
+        const info = [e.t === 'box' ? 'FRITZ!Box oder Repeater' : e.t === 'res' ? 'von dir reserviert' : i.maker || (i.hint && !e.name.toLowerCase().includes(i.hint.toLowerCase()) ? `vermutlich ${i.hint}` : ''), e.t === 'dev' && (x.gone ? `offline${e.c.last ? `, zuletzt vor ${fDur(since(e.c.last))}` : ''}` : x.fix ? 'feste IP' : 'dynamisch')].filter(Boolean).join(' · ');
+        const inner = `<span class="n ${k}"><span>${pad(x.o)}</span></span><span class="m"><b>${esc(e.name)}</b><span class="cap">${esc(info)}</span>${old.length ? `<span class="cap" style="display:block">${x.dup ? 'Doppelt vergeben, auch' : 'auch eingetragen'}: ${esc(old.map((y) => y.name).join(', '))}</span>` : ''}</span>`;
+        return `<div class="ipr ${x.gone ? 'gone' : ''}" data-k="i-${x.o}">${e.c ? `<button class="o" data-act="sheet" data-v="${esc(e.c.key)}">${inner}</button>` : `<div class="o">${inner}</div>`}${can ? `<button class="pin" data-act="fixed" data-v="${esc(e.c.key)}" aria-pressed="${mk}" title="${mk ? 'Markierung „Feste IP“ entfernen' : 'Als feste IP markieren'}" aria-label="${esc(e.name)}: feste IP">${icon('pin')}</button>` : ''}</div>`;
+      };
+      const block = (a, b) => {
+        let out = '', run = 0, any = false; const flush = (end) => { if (run && !q && (F === 'all' || F === 'free')) { const n = end - run + 1; out += `<div class="free" data-k="f-${run}">${n === 1 ? pad(run) : `${pad(run)} bis ${pad(end)}`} · ${nf(n)} frei</div>`; any = true; } run = 0; };
+        for (let o = a; o <= b; o++) { const x = A[o - 1]; if (!x) { run ||= o; continue; } flush(o - 1); if (hit(x)) { out += row(x); any = true; } }
+        flush(b); return any ? `<div class="devs" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))">${out}</div>` : '';
+      };
+      const part = (t, a, b, cl = '') => { if (a > b) return ''; const h = block(a, b), n = free.filter((o) => o >= a && o <= b).length; return h ? sec(t, cl ? `<div class="${cl}">${h}</div>` : h, `${nf(n)} von ${nf(b - a + 1)} frei`) : ''; };
+      const parts = isHome ? part('Vor dem DHCP-Bereich', 1, R.a - 1) + part(`DHCP-Bereich ${pad(R.a)} bis ${pad(R.b)}`, R.a, R.b, 'rng') + part('Nach dem DHCP-Bereich', R.b + 1, 254) : part('Alle Adressen', 1, 254);
+      const cnt = { all: used.length, fix: used.filter((x) => x.fix).length, dyn: used.filter((x) => !x.fix).length, gone: used.filter((x) => x.gone).length, free: free.length };
+      const lg = (st, l) => `<span><i style="${st}"></i>${l}</span>`, mix = (v, p) => `background:color-mix(in srgb,var(${v}) ${p}%,var(--sf))`;
+      return `${this.head('IP-Adressen', '', `Netz ${net}.0`)}
+      ${M.size > 1 ? `<div style="margin-bottom:20px">${this.chips('net', net, [...M].sort((a, b) => (b[0] === home) - (a[0] === home) || b[1].size - a[1].size).map(([k, v]) => [k, `${k}.x`, v.size]))}</div>` : ''}
+      <div class="tiles">${tile('Vergeben', nf(used.length), `${nf(used.length - cnt.gone)} aktiv, ${nf(cnt.gone)} offline`)}${isHome ? `${tile('DHCP-Bereich', `${pad(R.a)} bis ${pad(R.b)}`, R.set ? `${nf(size)} Adressen` : 'Werkseinstellung angenommen')}${tile('Frei im DHCP-Bereich', nf(fD.length), `${nf(full)} % belegt`)}${tile('Frei für feste IPs', nf(fO.length), fO.length ? `nächste freie: ${net}.${fO[0]}` : 'außerhalb des DHCP-Bereichs')}` : tile('Frei', nf(free.length))}</div>
+      ${dups.length ? `<div style="margin-top:14px">${this.fd(dups.map((x) => ({ l: 'crit', t: `${net}.${x.o} ist doppelt vergeben`, d: `${x.l.filter((e) => e.online).map((e) => e.name).join(' und ')} nutzen dieselbe Adresse. Gib einem der Geräte eine andere.` })))}</div>` : ''}
+      ${isHome && full >= 85 ? `<div style="margin-top:14px">${this.fd([{ l: 'warn', t: `Der DHCP-Bereich ist zu ${nf(full)} % belegt`, d: 'Neue Geräte bekommen bald keine Adresse mehr. Vergrößere den Bereich oder räume alte Geräte auf.' }])}</div>` : ''}
+      <div class="sec"><h3>Belegungsplan</h3><div class="ipl">${isHome ? lg('background:color-mix(in srgb,var(--s2) 30%,transparent)', 'DHCP-Bereich') : ''}${lg(mix('--s1', 42), 'dynamisch')}${lg(mix('--s3', 48), 'fest')}${lg('box-shadow:inset 0 0 0 2px var(--s1)', 'offline')}${lg('background:var(--tx)', 'FRITZ!Box')}${lg('background:var(--fill2)', 'frei')}</div>
+      <div class="ipm">${Array.from({ length: 256 }, (_, o) => cell(o)).join('')}</div>
+      ${sel ? `<div class="note"><b>${net}.${sel}</b> ${S ? `${esc(S.l.map((e) => e.name).join(', '))}${S.gone ? ', gerade offline' : ''}` : `ist frei${!isHome ? '' : inD(sel) ? ' und liegt im DHCP-Bereich. Die FRITZ!Box kann sie jederzeit automatisch vergeben.' : ' und liegt außerhalb des DHCP-Bereichs. Sie eignet sich für eine Adresse, die du am Gerät selbst einträgst.'}`}</div>` : ''}</div>
+      <div class="sec"><h3>Belegung im Einzelnen</h3>${this.chips('f', F, [['all', 'Alle', cnt.all], ['fix', 'Fest', cnt.fix], ['dyn', 'Dynamisch', cnt.dyn], ['gone', 'Offline', cnt.gone], ['free', 'Frei', cnt.free]])}<input type="search" placeholder="Name, IP, MAC oder Hersteller" aria-label="IP-Adressen durchsuchen"></div>
+      ${parts || '<div class="empty">Keine Adresse passt zu dieser Auswahl.</div>'}${this.failNote()}
+      ${this.note(`${isHome && !R.set ? '<b>DHCP-Bereich prüfen:</b> Home Assistant bekommt ihn von der FRITZ!Box nicht mitgeteilt. Angenommen ist die Werkseinstellung. Den echten Bereich findest du in der FRITZ!Box unter Heimnetz → Netzwerk → Netzwerkeinstellungen in den erweiterten Einstellungen bei IPv4. Trage ihn im Editor dieser Karte ein.<br><br>' : ''}<b>Feste IPs:</b> Adressen außerhalb des DHCP-Bereichs gelten automatisch als fest. Hast du einem Gerät in der FRITZ!Box dauerhaft eine Adresse innerhalb des Bereichs zugewiesen, markiere es mit der Nadel.<br><br><b>Frei</b> heißt: Die FRITZ!Box kennt kein Gerät mit dieser Adresse.${noIp.length ? ` Ohne IP-Adresse gemeldet: ${plural(noIp.length, 'Gerät', 'Geräte')}.` : ''}`)}`;
+    }
+    act(a, v, el) {
+      if (a === 'cell') { const { M, home } = this.nets(), l = M.get(M.has(this.ui.net) ? this.ui.net : home).get(Number(v)); this.ui.cell = this.ui.cell === v ? '' : v; const D = l?.filter((e) => e.c) || []; if (l?.length === 1 && D.length) { super.act('sheet', D[0].c.key, el); return; } this.draw(); }
+      else { if (a === 'net') this.ui.cell = ''; super.act(a, v, el); }
+    }
+  }
+
   window.customCards = window.customCards || [];
   for (const [type, cls, name, description] of [
     ['fritz-overview-card', Overview, 'FRITZ! Überblick', 'Zustand des ganzen Netzes auf einen Blick'],
     ['fritz-internet-card', Internet, 'FRITZ! Internet', 'Status, Durchsatz, IP-Adressen und Neuverbindung'],
     ['fritz-traffic-card', Traffic, 'FRITZ! Datenverkehr', 'Verlauf, Tagesvolumen und Hochrechnung'],
     ['fritz-line-card', Line, 'FRITZ! Leitung', 'Tarifabgleich, Leitungsqualität und Neuverbindungen'],
-    ['fritz-connections-card', Connections, 'FRITZ! Verbindungen', 'Radar und Geräte nach Zugangspunkt oder Netzwerk'],
+    ['fritz-connections-card', Connections, 'FRITZ! Verbindungen', 'Verbindungsbaum nach Zugangspunkt oder Netzwerk'],
     ['fritz-analysis-card', Analysis, 'FRITZ! Analyse', 'Findet schlechte Verbindungen und nennt Ursachen'],
     ['fritz-activity-card', Activity, 'FRITZ! Aktivität', 'Online-Verlauf, neue Geräte und Ereignisse'],
     ['fritz-devices-card', Devices, 'FRITZ! Geräteverwaltung', 'Hersteller, unbekannte Geräte und Aufräumen'],
+    ['fritz-ip-card', Ips, 'FRITZ! IP-Adressen', 'Feste und freie Adressen, DHCP-Bereich'],
     ['fritz-control-card', Control, 'FRITZ! Steuerung', 'WLAN, Internetzugang, Portfreigaben, Rufumleitungen'],
     ['fritz-system-card', System, 'FRITZ! Box und Repeater', 'Firmware, Temperatur und Neustart'],
   ]) {

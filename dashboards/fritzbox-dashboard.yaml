@@ -1,4 +1,4 @@
-# FRITZ!Box Dashboard v2.1 – in den Raw-Konfigurationseditor eines leeren Dashboards einfügen
+# FRITZ!Box Dashboard v2.2 – in den Raw-Konfigurationseditor eines leeren Dashboards einfügen
 views:
   - title: Überblick
     path: ueberblick
@@ -21,7 +21,7 @@ views:
           - type: custom:fritz-activity-card
   - title: Verbindungen
     path: verbindungen
-    icon: mdi:radar
+    icon: mdi:lan
     type: sections
     max_columns: 2
     sections:
@@ -42,6 +42,24 @@ views:
         column_span: 2
         cards:
           - type: custom:fritz-devices-card
+            grid_options:
+              columns: full
+  - title: IP-Adressen
+    path: ip-adressen
+    icon: mdi:ip-network
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:fritz-ip-card
+            # DHCP-Bereich aus der FRITZ!Box eintragen (letzte Zahl der IP) und # entfernen:
+            # dhcp_start: 20
+            # dhcp_end: 200
+            # Adressen reservieren, die die FRITZ!Box nicht kennt:
+            # reserved:
+            #   "6": Netzwerk-Switch
             grid_options:
               columns: full
   - title: Analyse

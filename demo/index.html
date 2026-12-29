@@ -11,7 +11,7 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1
 const now=Date.now(),H=36e5,D=24*H;let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
 const states={},entities={},devices={},hist={},stat={};
 const add=(id,dev,state,attributes={},tk)=>{states[id]={entity_id:id,state:String(state),attributes};entities[id]={entity_id:id,platform:'fritz',device_id:dev,translation_key:tk}};
-const node=(id,name,model)=>devices[id]={id,name,model,identifiers:[['fritz',id]],connections:[],sw_version:'8.20',created_at:(now-400*D)/1e3,configuration_url:'http://fritz.box'};
+const node=(id,name,model)=>devices[id]={id,name,model,identifiers:[['fritz',id]],connections:[],sw_version:'8.20',created_at:(now-400*D)/1e3,configuration_url:id==='box'?'http://192.168.178.1':'http://192.168.178.2'};
 node('box','FRITZ!Box 7590 AX','FRITZ!Box 7590 AX');node('rep','Repeater Obergeschoss','FRITZ!Repeater 3000 AX');
 const iso=t=>new Date(t).toISOString(),B='fritz_box_7590_ax';
 add(`binary_sensor.${B}_connection`,'box','on',{},'is_connected');add(`binary_sensor.${B}_link`,'box','on',{},'is_linked');
@@ -29,6 +29,7 @@ add('switch.p1','box','on',{friendly_name:'Port forward',description:'Home Assis
 add('switch.c1','box','off',{friendly_name:'Call deflection 0',number:'030 5550100',deflection_to_number:'0170 5550123'});
 let q='';for(let y=0;y<21;y++)for(let x=0;x<21;x++){const f=(a,b)=>x>=a&&x<a+7&&y>=b&&y<b+7?(Math.max(Math.abs(x-a-3),Math.abs(y-b-3))!==2):null;const v=f(0,0)??f(14,0)??f(0,14);if(v??rnd()>.5)q+=`<path d="M${x} ${y}h1v1h-1z"/>`}
 add('image.qr','box',iso(now),{entity_picture:'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21">${q}</svg>`)});
+const OCT=[10,5,31,12,21,22,36,40,41,20,23,52,53,60,61,210,78,79,205,24,25,88,32,90,44,101];
 const PRE={'NAS':'00:11:32','Home Assistant':'B8:27:EB','Saugroboter':'24:0A:C4','Thermostat Bad':'24:0A:C4','Steckdose Flur':'24:0A:C4','pc12-42-ab-23-7f':'24:0A:C4','PC-192-168-178-32':'3C:5A:B4','android-4f1c9a2be81d':'DA:A1:19','Smartphone Anna':'CE:12:9B','Smartphone Besuch':'6E:40:22','Smartphone Ben':'9A:31:0C','Lautsprecher Küche':'3C:5A:B4'};
 const realFetch=window.fetch;window.fetch=async(u,...a)=>/oui/.test(u)?{ok:!/local/.test(u),json:async()=>({'001132':'Synology Incorporated\nTaipei','B827EB':'Raspberry Pi Foundation\nCambridge','240AC4':'Espressif Inc.\nShanghai','3C5AB4':'Google, Inc.\nMountain View'})}:realFetch(u,...a);
 const BX='FRITZ!Box 7590 AX',RP='Repeater Obergeschoss',KE='Repeater Keller';
@@ -37,7 +38,7 @@ const BX='FRITZ!Box 7590 AX',RP='Repeater Obergeschoss',KE='Repeater Keller';
 ['Wallbox',KE,'WLAN',-84,72,7],['Waschmaschine',KE,'WLAN',-78,72,1],['Kamera Einfahrt',KE,'WLAN',-77,144,3],['Heizungssteuerung',KE,'LAN',0,100,0],['Smartphone Ben',BX,'WLAN',null,0,0,,1],['Notebook Alt',BX,'WLAN',null,0,0,,1],['pc12-42-ab-23-7f',KE,'WLAN',-66,72,0],['PC-192-168-178-32',BX,'WLAN',-62,433,0],['android-4f1c9a2be81d',RP,'WLAN',null,0,0,,1],['Alter Drucker',BX,'LAN',0,100,0,,2],['Tablet 2019',BX,'WLAN',null,0,0,,2]].forEach(([n,ap,ty,sig,max,dr,ssid,off],i)=>{
  const id='c'+i,mac=(PRE[n]||'00:00:5E')+':10:'+(16+i).toString(16).toUpperCase()+':'+(160+i*3).toString(16).toUpperCase(),t='device_tracker.'+id;
  devices[id]={id,name:n,model:'FRITZ!Box Tracked device',identifiers:[],connections:[['mac',mac.toLowerCase()]],created_at:(n==='Kamera Balkon'||n==='android-4f1c9a2be81d'?now-2.2*D:now-300*D)/1e3};
- add(t,id,off?'not_home':'home',{ip:'192.168.178.'+(10+i),mac,host_name:n.replace(/\s/g,'-'),connected_to:ap,connection_type:ty,...(ty==='WLAN'?{ssid:ssid||'Zuhause'}:{}),...(off===2?{}:{last_time_reachable:iso(off?now-9*H-i*H:now-2e4)})});
+ add(t,id,off?'not_home':'home',{ip:(ssid?'192.168.179.':'192.168.178.')+OCT[i],mac,host_name:n.replace(/\s/g,'-'),connected_to:ap,connection_type:ty,...(ty==='WLAN'?{ssid:ssid||'Zuhause'}:{}),...(off===2?{}:{last_time_reachable:iso(off?now-9*H-i*H:now-2e4)})});
  add('switch.ia'+i,id,n==='Spielkonsole'?'off':'on',{},'internet_access');if(ty==='LAN')add('button.wol'+i,id,'unknown',{},'wake_on_lan');
  const rate=(k,v,tk)=>add(`sensor.${id}_${k}`,id,v,{unit_of_measurement:'Mbit/s'},tk);rate('md',max||866,'link_max_download_rate');rate('mu',max||866,'link_max_upload_rate');
  if(sig){add('sensor.'+id+'_sig',id,sig,{unit_of_measurement:'dBm',device_class:'signal_strength'});const f=Math.max(.08,Math.min(.85,(sig+90)/38));rate('d',(max*f).toFixed(1),'link_download_rate');rate('u',(max*f*.8).toFixed(1),'link_upload_rate');stat['sensor.'+id+'_sig']=sig}
@@ -45,13 +46,13 @@ const BX='FRITZ!Box 7590 AX',RP='Repeater Obergeschoss',KE='Repeater Keller';
 const reg=()=>[...Object.values(entities).map(e=>({...e,unique_id:e.entity_id,disabled_by:null})),...DIS],DIS=[];
 for(const i of[19,20,23])for(const k of['signal_strength','link_download_rate','link_max_download_rate'])DIS.push({entity_id:`sensor.c${i}_${k}`,platform:'fritz',unique_id:`AA_${k}`,disabled_by:'integration',device_id:'c'+i});
 add('button.altes_notebook_wake_on_lan','c20','unavailable',{restored:true,friendly_name:'Altes Notebook Wake on LAN'},'wake_on_lan');add('sensor.kamera_garten_signal','c20','unavailable',{restored:true,friendly_name:'Kamera Garten Signalstärke',device_class:'signal_strength'});
-const labels=[];
+const labels=[{label_id:'feste_ip',name:'Feste IP'}];for(const i of[7,2])devices['c'+i].labels=['feste_ip'];
 const single=(m,t)=>{const id=m.entity_ids[0],a=states[id].attributes,h=new Date(t).getHours(),alt=a.connected_to===RP?BX:RP;return{[id]:[{s:'home',a:{...a,connected_to:(+id.replace(/\D/g,'')%2===0||/c21$/.test(id))&&h>=8&&h<14?alt:a.connected_to},lu:t/1e3}]}};
 const wave=(b,p)=>(t0,t1)=>{const r=[],s=Math.max(3e4,(t1-t0)/600);let e=0;for(let t=t0;t<t1;t+=s){e=e*.93+rnd()*(rnd()>.97?p:b);r.push({s:(e*.9).toFixed(1),lu:t/1e3})}return r};
 hist[`sensor.${B}_dl`]=wave(700,24000);hist[`sensor.${B}_ul`]=wave(110,3600);
 hist[`binary_sensor.${B}_connection`]=(a)=>[{s:'on',lu:a/1e3}];hist[`sensor.${B}_connection_uptime`]=(a,b)=>[...(a<now-2.3*D?[{s:iso(now-5.1*D),lu:a/1e3}]:[]),{s:iso(now-2.3*D),lu:Math.max(a,now-2.3*D)/1e3}];
 const hass={states,entities,devices,themes:{darkMode:false},callService:async()=>{},user:{is_admin:true},callWS:async m=>{window.WS=(window.WS||[]);WS.push(m);const push=()=>{hass.entities={...entities};hass.devices={...devices};cs.forEach(c=>c.hass={...hass})};
- if(m.type==='config/entity_registry/list')return reg();if(m.type==='config/label_registry/list')return labels;if(m.type==='config/label_registry/create'){const l={label_id:'bekannt',name:m.name};labels.push(l);return l}
+ if(m.type==='config/entity_registry/list')return reg();if(m.type==='config/label_registry/list')return labels;if(m.type==='config/label_registry/create'){const l={label_id:m.name.toLowerCase().replace(/ /g,'_'),name:m.name};labels.push(l);return l}
  if(m.type==='config/device_registry/update'){const{type,device_id,...x}=m;devices[device_id]={...devices[device_id],...x};if('disabled_by'in x)for(const e of Object.values(ALL))if(e.device_id===device_id){if(x.disabled_by)delete entities[e.entity_id];else entities[e.entity_id]=e}push();return{}}
  if(m.type==='config/entity_registry/remove'){delete entities[m.entity_id];delete states[m.entity_id];push();return{}}if(m.type==='config/entity_registry/update'){DIS.splice(DIS.findIndex(e=>e.entity_id===m.entity_id),1);return{}}
  if(m.no_attributes===false)return single(m,Date.parse(m.start_time));const t0=Date.parse(m.start_time),t1=Date.parse(m.end_time)||now,o={};
@@ -59,7 +60,7 @@ const hass={states,entities,devices,themes:{darkMode:false},callService:async()=
  else m.statistic_ids.forEach(i=>{const st=m.period==='5minute'?3e5:m.period==='hour'?H:D,r=[];let e=0;for(let t=t0;t<now;t+=st){e=e*.9+(rnd()-.5)*3;const b=stat[i];r.push(b?{start:t,mean:b+e,min:b+e-4,max:b+e+4}:{start:t,mean:/_dl$/.test(i)?1500+rnd()*9000:200+rnd()*900,change:/gr$/.test(i)?14+rnd()*40:2+rnd()*5})}o[i]=r});return o}};
 customElements.define('ha-card',class extends HTMLElement{connectedCallback(){const r=document.createElement('style');r.textContent='@layer x{ha-card{background:var(--card-background-color)}}ha-card{background:var(--card-background-color)}';this.getRootNode().appendChild?.(r)}});
 </script><script src="../dist/fritzbox-cards.js"></script><script>
-const ALL={...entities};const cs=[['overview',1],['internet'],['traffic'],['connections',1],['analysis',1],['line'],['devices',1],['activity'],['control'],['system']].map(([n,w])=>{const e=document.createElement(`fritz-${n}-card`);if(w)e.className='wide';e.setConfig(n==='line'?{type:'x',tariff_down:250,tariff_up:40}:{type:'x'});document.querySelector('main').append(e);return e});
+const ALL={...entities};const cs=[['overview',1],['internet'],['traffic'],['connections',1],['analysis',1],['line'],['devices',1],['ip',1],['activity'],['control'],['system']].map(([n,w])=>{const e=document.createElement(`fritz-${n}-card`);if(w)e.className='wide';e.setConfig(n==='ip'?{type:'x',dhcp_start:20,dhcp_end:200,reserved:{'6':'Netzwerk-Switch'}}:n==='line'?{type:'x',tariff_down:250,tariff_up:40}:{type:'x'});document.querySelector('main').append(e);return e});
 const dark=v=>{hass.themes={darkMode:v};document.documentElement.classList.toggle('dark',v);cs.forEach(c=>c.hass=hass)};dark(matchMedia('(prefers-color-scheme:dark)').matches);
 document.getElementById('th').onclick=()=>dark(!hass.themes.darkMode);
 </script></body></html>
