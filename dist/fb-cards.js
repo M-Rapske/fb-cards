@@ -1,7 +1,7 @@
 /**
- * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.1
+ * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.2
  * Elf Lovelace-Karten / eleven dashboard cards für die Integration "FRITZ!Box Tools" (Domain: fritz).
- * https://github.com/M-Rapske/fritzbox-cards – MIT-Lizenz
+ * https://github.com/M-Rapske/fb-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
  *
  *   custom:fritz-overview-card      Zustand des ganzen Netzes
@@ -17,7 +17,7 @@
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.5.1';
+  const VERSION = '2.5.2';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
   /* ───────────── Sprache ───────────── */
@@ -693,7 +693,7 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       if (!this._hass || !this.cfg) return;
       let html;
       if (!this.box) html = `${this.head('FRITZ!Box')}<div class="empty">${tt('Keine Entitäten der Integration „FRITZ!Box Tools“ gefunden.<br>Prüfe unter Einstellungen → Geräte &amp; Dienste, ob sie eingerichtet ist.')}</div>`;
-      else { try { html = this.html(); } catch (e) { console.error('fritzbox-cards', e); html = `<div class="empty">${tt('Fehler beim Zeichnen: {0}', esc(e.message))}</div>`; } }
+      else { try { html = this.html(); } catch (e) { console.error('fb-cards', e); html = `<div class="empty">${tt('Fehler beim Zeichnen: {0}', esc(e.message))}</div>`; } }
       this.put(this.root, html); this.after?.();
       const c = this.ui.sheet && this.box && clientList(this.hass, this.m).find((x) => x.key === this.ui.sheet);
 const x = c ? this.sheet(c) : this.box && this.modal?.();
@@ -1853,7 +1853,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     ['fritz-system-card', System, tt('FB Box und Repeater'), tt('Firmware, Temperatur und Neustart')],
   ]) {
     if (!customElements.get(type)) customElements.define(type, cls);
-    if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/M-Rapske/fritzbox-cards' });
+    if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/M-Rapske/fb-cards' });
   }
   console.info(`%c FB Cards %c ${VERSION} `, 'background:#257de0;color:#fff;border-radius:3px 0 0 3px', 'background:#444;color:#fff;border-radius:0 3px 3px 0');
 })();

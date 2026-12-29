@@ -7,8 +7,8 @@
 
 <p align="center">
   <a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg" alt="HACS"></a>
-  <a href="https://github.com/M-Rapske/fritzbox-cards/releases"><img src="https://img.shields.io/github/v/release/M-Rapske/fritzbox-cards" alt="Release"></a>
-  <a href="https://github.com/M-Rapske/fritzbox-cards/actions/workflows/validate.yml"><img src="https://github.com/M-Rapske/fritzbox-cards/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
+  <a href="https://github.com/M-Rapske/fb-cards/releases"><img src="https://img.shields.io/github/v/release/M-Rapske/fb-cards" alt="Release"></a>
+  <a href="https://github.com/M-Rapske/fb-cards/actions/workflows/validate.yml"><img src="https://github.com/M-Rapske/fb-cards/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT"></a>
 </p>
 
@@ -41,23 +41,23 @@ All images show made-up sample data.
 
 ## Installation with HACS
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-Rapske&repository=fritzbox-cards&category=plugin)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-Rapske&repository=fb-cards&category=plugin)
 
 1. In Home Assistant open **HACS → ⋮ → Custom repositories**.
-2. Add `https://github.com/M-Rapske/fritzbox-cards` with type **Dashboard**.
+2. Add `https://github.com/M-Rapske/fb-cards` with type **Dashboard**.
 3. Download **FB Cards** and reload the page.
 
 If HACS does not register the resource itself, add it under **Settings → Dashboards → ⋮ → Resources** as a JavaScript module:
 
 ```text
-/hacsfiles/fritzbox-cards/fritzbox-cards.js
+/hacsfiles/fb-cards/fb-cards.js
 ```
 
 If you previously added the file by hand under `/local/`, remove that entry. Otherwise the old version may stay active.
 
 ### Without HACS
 
-Copy `dist/fritzbox-cards.js` to `/config/www/` and add `/local/fritzbox-cards.js` as a JavaScript module.
+Copy `dist/fb-cards.js` to `/config/www/` and add `/local/fb-cards.js` as a JavaScript module.
 
 ## Ready-made dashboard
 
@@ -136,7 +136,7 @@ As long as the FRITZ!Box lists a device, it also exists for the integration. Rem
 
 ## Translations
 
-All texts are in the `MSG` table in `dist/fritzbox-cards.js`. German is the original and English is maintained alongside it. The other languages were translated with AI assistance. Corrections are welcome.
+All texts are in the `MSG` table in `dist/fb-cards.js`. German is the original and English is maintained alongside it. The other languages were translated with AI assistance. Corrections are welcome.
 
 ## Note
 

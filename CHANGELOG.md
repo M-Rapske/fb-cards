@@ -1,5 +1,15 @@
 # Changelog / Änderungen
 
+## 2.5.2
+
+**English**
+
+- Repository and file are now called `fb-cards`. In HACS, remove the old custom repository and add `https://github.com/M-Rapske/fb-cards`. Dashboards keep working, the card types are unchanged.
+
+**Deutsch**
+
+- Repository und Datei heißen jetzt `fb-cards`. Entferne in HACS das alte benutzerdefinierte Repository und füge `https://github.com/M-Rapske/fb-cards` hinzu. Dashboards laufen weiter, die Kartentypen sind unverändert.
+
 ## 2.5.1
 
 **English**

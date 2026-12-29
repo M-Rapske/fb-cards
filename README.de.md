@@ -7,8 +7,8 @@
 
 <p align="center">
   <a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg" alt="HACS"></a>
-  <a href="https://github.com/M-Rapske/fritzbox-cards/releases"><img src="https://img.shields.io/github/v/release/M-Rapske/fritzbox-cards" alt="Release"></a>
-  <a href="https://github.com/M-Rapske/fritzbox-cards/actions/workflows/validate.yml"><img src="https://github.com/M-Rapske/fritzbox-cards/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
+  <a href="https://github.com/M-Rapske/fb-cards/releases"><img src="https://img.shields.io/github/v/release/M-Rapske/fb-cards" alt="Release"></a>
+  <a href="https://github.com/M-Rapske/fb-cards/actions/workflows/validate.yml"><img src="https://github.com/M-Rapske/fb-cards/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT"></a>
 </p>
 
@@ -42,23 +42,23 @@ Alle Bilder zeigen erfundene Beispieldaten.
 
 ## Installation über HACS
 
-[![In HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-Rapske&repository=fritzbox-cards&category=plugin)
+[![In HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-Rapske&repository=fb-cards&category=plugin)
 
 1. In Home Assistant **HACS → ⋮ → Benutzerdefinierte Repositories** öffnen.
-2. `https://github.com/M-Rapske/fritzbox-cards` mit Typ **Dashboard** hinzufügen.
+2. `https://github.com/M-Rapske/fb-cards` mit Typ **Dashboard** hinzufügen.
 3. **FB Cards** herunterladen und die Seite neu laden.
 
 Falls HACS die Ressource nicht selbst einträgt, unter **Einstellungen → Dashboards → ⋮ → Ressourcen** als JavaScript-Modul hinzufügen:
 
 ```text
-/hacsfiles/fritzbox-cards/fritzbox-cards.js
+/hacsfiles/fb-cards/fb-cards.js
 ```
 
 Wer die Datei vorher von Hand unter `/local/` eingebunden hat, entfernt diesen Eintrag, sonst kann die alte Version aktiv bleiben.
 
 ### Ohne HACS
 
-`dist/fritzbox-cards.js` nach `/config/www/` kopieren und `/local/fritzbox-cards.js` als JavaScript-Modul eintragen.
+`dist/fb-cards.js` nach `/config/www/` kopieren und `/local/fb-cards.js` als JavaScript-Modul eintragen.
 
 ## Fertiges Dashboard
 
@@ -137,7 +137,7 @@ Solange die FRITZ!Box ein Gerät in ihrer Liste führt, bleibt es auch für die 
 
 ## Übersetzungen
 
-Alle Texte stehen in der Tabelle `MSG` in `dist/fritzbox-cards.js`. Deutsch ist das Original, Englisch wird mitgepflegt. Die übrigen Sprachen wurden mit KI-Hilfe übersetzt. Verbesserungen sind willkommen.
+Alle Texte stehen in der Tabelle `MSG` in `dist/fb-cards.js`. Deutsch ist das Original, Englisch wird mitgepflegt. Die übrigen Sprachen wurden mit KI-Hilfe übersetzt. Verbesserungen sind willkommen.
 
 ## Hinweis
 

@@ -25,4 +25,4 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - run: node --check dist/fritzbox-cards.js
+      - run: node --check dist/fb-cards.js
