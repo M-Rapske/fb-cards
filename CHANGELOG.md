@@ -1,5 +1,17 @@
 # Changelog / Änderungen
 
+## 2.5.3
+
+**English**
+
+- A switch that is on now shows its state in your language instead of always "An"
+- Installation guide: FB Cards can be found directly in the HACS search
+
+**Deutsch**
+
+- Eingeschaltete Schalter zeigen ihren Zustand jetzt in der eingestellten Sprache statt immer „An“
+- Installationsanleitung: FB Cards lässt sich direkt über die HACS-Suche finden
+
 ## 2.5.2
 
 **English**

@@ -1,5 +1,5 @@
 /**
- * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.2
+ * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.3
  * Elf Lovelace-Karten / eleven dashboard cards für die Integration "FRITZ!Box Tools" (Domain: fritz).
  * https://github.com/M-Rapske/fb-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
@@ -17,7 +17,7 @@
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.5.2';
+  const VERSION = '2.5.3';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
   /* ───────────── Sprache ───────────── */
@@ -762,7 +762,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     }
     toggle(id, name, sub, ic, row = '') {
       const s = this.hass.states[id]?.state, armed = this.ui.arm === id;
-      return `<button class="tg ${row} ${armed ? 'arm' : ''}" data-k="t-${id}" role="switch" aria-checked="${s === 'on'}" data-act="toggle" data-v="${id}" ${bad(s) ? 'disabled' : ''}>${icon(ic)}<span><b>${esc(name)}</b><span class="cap">${armed ? tt('Zum Ausschalten nochmal tippen') : `${s === 'on' ? 'An' : s === 'off' ? tt('Aus') : tt('Nicht verfügbar')}${sub ? ` · ${esc(sub)}` : ''}`}</span></span></button>`;
+      return `<button class="tg ${row} ${armed ? 'arm' : ''}" data-k="t-${id}" role="switch" aria-checked="${s === 'on'}" data-act="toggle" data-v="${id}" ${bad(s) ? 'disabled' : ''}>${icon(ic)}<span><b>${esc(name)}</b><span class="cap">${armed ? tt('Zum Ausschalten nochmal tippen') : `${s === 'on' ? tt('An') : s === 'off' ? tt('Aus') : tt('Nicht verfügbar')}${sub ? ` · ${esc(sub)}` : ''}`}</span></span></button>`;
     }
     dev(c, sub, right, left = '') { return `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}">${left}<span class="m"><b>${esc(c.name)}</b><span class="cap">${esc(sub)}</span></span>${right}</button>`; }
     // Detailfenster für ein Gerät, von mehreren Karten genutzt
@@ -1329,6 +1329,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     ['Aussetzer#T', 'Dropouts', 'Onderbrekingen', 'Coupures', 'Interruzioni', 'Cortes', 'Przerwy'],
     ['Geräte#T', 'Devices', 'Apparaten', 'Appareils', 'Dispositivi', 'Dispositivos', 'Urządzenia'],
     ['Verbindungen#T', 'Connections', 'Verbindingen', 'Connexions', 'Connessioni', 'Conexiones', 'Połączenia'],
+    ['An', 'On', 'Aan', 'Activé', 'Attivato', 'Encendido', 'Włączone'],
   ];
 
   /* ───────────── 1 · Überblick ───────────── */

@@ -43,9 +43,10 @@ All images show made-up sample data.
 
 [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-Rapske&repository=fb-cards&category=plugin)
 
-1. In Home Assistant open **HACS → ⋮ → Custom repositories**.
-2. Add `https://github.com/M-Rapske/fb-cards` with type **Dashboard**.
-3. Download **FB Cards** and reload the page.
+1. In Home Assistant open **HACS** and search for **FB Cards**.
+2. Download it and reload the page.
+
+If the search does not find it yet, add `https://github.com/M-Rapske/fb-cards` with type **Dashboard** under **HACS → ⋮ → Custom repositories**.
 
 If HACS does not register the resource itself, add it under **Settings → Dashboards → ⋮ → Resources** as a JavaScript module:
 
