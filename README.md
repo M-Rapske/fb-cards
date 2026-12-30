@@ -1,26 +1,24 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/dark_logo.png">
-    <img src="images/logo.png" alt="FB Cards – Cards for FRITZ!Box Tools" width="420">
+    <img src="images/logo.png" alt="FB Cards" width="420">
   </picture>
 </p>
 
 <p align="center">
-  <a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg" alt="HACS"></a>
+  <a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS"></a>
   <a href="https://github.com/M-Rapske/fb-cards/releases"><img src="https://img.shields.io/github/v/release/M-Rapske/fb-cards" alt="Release"></a>
   <a href="https://github.com/M-Rapske/fb-cards/actions/workflows/validate.yml"><img src="https://github.com/M-Rapske/fb-cards/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT"></a>
 </p>
 
-**English** · [Deutsch](README.de.md)
+[Deutsch](https://github.com/M-Rapske/fb-cards/blob/main/README.de.md) · **English**
 
 # FB Cards
 
-**Cards for FRITZ!Box Tools**
+Eleven dashboard cards for the Home Assistant integration [FRITZ!Box Tools](https://www.home-assistant.io/integrations/fritz/). They show which device is connected where, find poor connections and help you clean up.
 
-Eleven dashboard cards for the Home Assistant integration [FRITZ!Box Tools](https://www.home-assistant.io/integrations/fritz/). They show which device is connected where, find poor connections and help you clean up. All entities are detected automatically.
-
-The interface is available in English, German, Dutch, French, Italian, Spanish and Polish. It follows the language of your Home Assistant profile. Other languages see English.
+> Private project, not affiliated with FRITZ! GmbH (formerly AVM). FRITZ!, FRITZ!Box and FRITZ!OS are trademarks of their owner.
 
 ![Overview](images/en/overview.png)
 
@@ -32,6 +30,26 @@ The interface is available in English, German, Dutch, French, Italian, Spanish a
 
 All images show made-up sample data.
 
+## Installation with HACS
+
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-Rapske&repository=fb-cards&category=plugin)
+
+1. Open **HACS** and search for **FB Cards**.
+2. Open the entry and select **Download**.
+3. Reload the page.
+
+Not in the search results yet? Reload the HACS data, or add `https://github.com/M-Rapske/fb-cards` under **HACS → ⋮ → Custom repositories** with type **Dashboard**.
+
+If HACS does not register the resource itself, add it under **Settings → Dashboards → ⋮ → Resources** as a **JavaScript module**:
+
+```text
+/hacsfiles/fb-cards/fb-cards.js
+```
+
+### Without HACS
+
+Copy `dist/fb-cards.js` to `/config/www/` and add `/local/fb-cards.js` as a **JavaScript module**. If you switch to HACS later, remove that entry. Otherwise the old version may stay active.
+
 ## Requirements
 
 - Home Assistant 2025.1 or newer
@@ -39,32 +57,25 @@ All images show made-up sample data.
 - For access points: mesh information from the FRITZ!Box, so leave the old discovery method switched off in the integration's options
 - For signal strength and line values: enable the matching sensors. You can do this in one go in the “Device management” card under “Clean up”.
 
-## Installation with HACS
+## Features
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=M-Rapske&repository=fb-cards&category=plugin)
+- **Overview:** state of the whole network and things worth a look
+- **Internet, traffic and line:** status, throughput, daily volume, plan comparison, noise margin and reconnects
+- **Connections:** which device is connected where, by access point or network
+- **Analysis and activity:** poor connections with causes and tips, online history and new devices
+- **Devices and IP addresses:** manufacturers, unclear devices, clean-up, static, dynamic and free addresses
+- **Control and system:** Wi-Fi, guest access with QR code, internet access, ports, call diversions, firmware and restart
+- All entities are detected automatically
+- Visual editor
+- English, German, Dutch, French, Italian, Spanish and Polish, following the language of your Home Assistant profile. Other languages see English.
 
-1. In Home Assistant open **HACS** and search for **FB Cards**.
-2. Download it and reload the page.
+## Configuration
 
-If the search does not find it yet, add `https://github.com/M-Rapske/fb-cards` with type **Dashboard** under **HACS → ⋮ → Custom repositories**.
-
-If HACS does not register the resource itself, add it under **Settings → Dashboards → ⋮ → Resources** as a JavaScript module:
-
-```text
-/hacsfiles/fb-cards/fb-cards.js
-```
-
-If you previously added the file by hand under `/local/`, remove that entry. Otherwise the old version may stay active.
-
-### Without HACS
-
-Copy `dist/fb-cards.js` to `/config/www/` and add `/local/fb-cards.js` as a JavaScript module.
-
-## Ready-made dashboard
+### Ready-made dashboard
 
 Paste the content of [`dashboards/fritzbox-dashboard.en.yaml`](dashboards/fritzbox-dashboard.en.yaml) into the raw configuration editor of an empty dashboard.
 
-## Cards
+### Cards
 
 | Type | Content | Options |
 | --- | --- | --- |
@@ -103,24 +114,26 @@ tariff_down: 250
 tariff_up: 40
 ```
 
-## Privacy
+## Good to know
+
+### Privacy
 
 The cards run in your browser and only read data from Home Assistant. There is one exception: to recognise manufacturers, the browser downloads the public list [`oui-data`](https://github.com/silverwind/oui-data) (about 4 MB, BSD licence) from `cdn.jsdelivr.net`, once and again whenever an unknown MAC prefix appears. MAC addresses are not transmitted, matching happens locally.
 
 - To switch it off, set `vendor_lookup: false` on every card that uses manufacturers: overview, connections, analysis, activity, device management and IP addresses.
 - Without internet access, store the list as `/config/www/oui.json`. It takes precedence.
 
-## What the cards store
+### What the cards store
 
 The last known IP address and access point of each device, static IPs you entered and the DHCP range are kept in your Home Assistant user profile (`frontend.user_data`), so they apply per user. The marks “Known” and “Static IP” are labels in Home Assistant.
 
-## What the cards change
+### What the cards change
 
 Switching, restarting, renaming, disabling and deleting only happen when you tap. Switching off, restarting, calling, changing the password and bulk actions need a second tap to confirm. Cleaning up and renaming require administrator rights.
 
 As long as the FRITZ!Box lists a device, it also exists for the integration. Remove it for good in the FRITZ!Box under **Home Network → Network**.
 
-## Limitations
+### Limitations
 
 - The integration does not provide the DHCP range or addresses permanently assigned in the FRITZ!Box. You can enter both in the “IP addresses” card, static IPs also as a list.
 - The FRITZ!Box sometimes reports offline devices without an IP. Once a device has been online, the card remembers its last address. “Free” means that Home Assistant knows no device with this address.
@@ -138,10 +151,6 @@ As long as the FRITZ!Box lists a device, it also exists for the integration. Rem
 ## Translations
 
 All texts are in the `MSG` table in `dist/fb-cards.js`. German is the original and English is maintained alongside it. The other languages were translated with AI assistance. Corrections are welcome.
-
-## Note
-
-Private project, not affiliated with FRITZ! GmbH (formerly AVM). FRITZ!, FRITZ!Box and FRITZ!OS are trademarks of their owner.
 
 ## License
 
