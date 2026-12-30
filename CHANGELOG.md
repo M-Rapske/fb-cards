@@ -1,5 +1,17 @@
 # Changelog / Änderungen
 
+## 2.5.4
+
+**English**
+
+- Revised guide in English and German, now with an overview of features and requirements
+- No changes to the cards themselves
+
+**Deutsch**
+
+- Überarbeitete Anleitung auf Deutsch und Englisch, jetzt mit Übersicht zu Funktionen und Voraussetzungen
+- Keine Änderungen an den Karten selbst
+
 ## 2.5.3
 
 **English**

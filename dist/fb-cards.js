@@ -1,5 +1,5 @@
 /**
- * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.3
+ * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.4
  * Elf Lovelace-Karten / eleven dashboard cards für die Integration "FRITZ!Box Tools" (Domain: fritz).
  * https://github.com/M-Rapske/fb-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
@@ -17,7 +17,7 @@
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.5.3';
+  const VERSION = '2.5.4';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
   /* ───────────── Sprache ───────────── */
