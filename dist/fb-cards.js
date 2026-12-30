@@ -1,5 +1,5 @@
 /**
- * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.4
+ * FB Cards – Cards for FRITZ!Box Tools (Home Assistant) – v2.5.5
  * Elf Lovelace-Karten / eleven dashboard cards für die Integration "FRITZ!Box Tools" (Domain: fritz).
  * https://github.com/M-Rapske/fb-cards – MIT-Lizenz
  * Keine weiteren Abhängigkeiten. Entitäten werden automatisch erkannt.
@@ -17,7 +17,7 @@
  *   custom:fritz-system-card        FRITZ!Box und Repeater: Firmware, Temperatur, Neustart
  */
 (() => {
-  const VERSION = '2.5.4';
+  const VERSION = '2.5.5';
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
   /* ───────────── Sprache ───────────── */
@@ -40,7 +40,7 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const bad = (s) => s == null || s === '' || s === 'unavailable' || s === 'unknown';
   const num = (st) => { if (!st || bad(st.state)) return null; const n = Number(st.state); return Number.isFinite(n) ? n : null; };
-  const nf = (n, d = 0) => n == null ? '–' : n.toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d });
+  const nf = (n, d = 0) => n == null || !Number.isFinite(Number(n)) ? '–' : Number(n).toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d });
   const plural = (n, one, many) => `${nf(n)} ${n === 1 ? one : MANY.has(many) && new Intl.PluralRules(LANG).select(n) === 'many' ? MANY.get(many) : many}`;
   const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 
@@ -52,9 +52,9 @@
   const mbit = (st) => { const n = num(st); return n == null ? null : n * rateFactor(st); };
   const gbyte = (st) => { const n = num(st); return n == null ? null : n * sizeFactor(st); };
 
-  const rateParts = (m) => m == null ? ['–', ''] : m >= 1000 ? [nf(m / 1000, 2), 'Gbit/s'] : [nf(m, m < 100 ? 1 : 0), 'Mbit/s'];
+  const rateParts = (m) => m == null || !Number.isFinite(m) ? ['–', ''] : m >= 1000 ? [nf(m / 1000, 2), 'Gbit/s'] : [nf(m, m < 100 ? 1 : 0), 'Mbit/s'];
   const fRate = (m) => rateParts(m).join(' ').trim();
-  const fSize = (g) => g == null ? '–' : g >= 1000 ? `${nf(g / 1000, 2)} TB` : `${nf(g, g < 100 ? 1 : 0)} GB`;
+  const fSize = (g) => g == null || !Number.isFinite(g) ? '–' : g >= 1000 ? `${nf(g / 1000, 2)} TB` : `${nf(g, g < 100 ? 1 : 0)} GB`;
   const fDur = (ms) => {
     if (ms == null || !Number.isFinite(ms)) return '–';
     const m = Math.round(Math.max(0, ms) / MIN);
@@ -223,7 +223,7 @@
   }
   const statistics = (hass, ids, start, period, types) => {
     ids = ids.filter(Boolean);
-    return ids.length ? hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(start).toISOString(), statistic_ids: ids, period, types }) : Promise.resolve({});
+    return ids.length ? hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(start).toISOString(), statistic_ids: ids, period, types }).then((x) => x || {}) : Promise.resolve({});
   };
   const ms = (v) => typeof v === 'number' ? v : Date.parse(v);
 
@@ -256,7 +256,7 @@
   const areaOf = (pts, x, y, base) => { let d = '', run = []; const end = () => { if (run.length > 1) d += `${pathOf(run, x, y)}L${x(run[run.length - 1][0]).toFixed(1)} ${base}L${x(run[0][0]).toFixed(1)} ${base}Z`; run = []; }; for (const p of pts) p[1] == null ? end() : run.push(p); end(); return d; };
   function spark(pts, c, w = 120, h = 30, lo, hi) {
     const v = pts.map((p) => p[1]).filter((q) => q != null); if (v.length < 2) return '';
-    const a = lo ?? 0, b = Math.max(hi ?? Math.max(...v), a + 0.1), t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = (t) => (t - t0) / (t1 - t0) * w, Y = (q) => h - 2 - (Math.min(b, Math.max(a, q)) - a) / (b - a) * (h - 4);
+    const a = lo ?? 0, b = Math.max(hi ?? Math.max(...v), a + 0.1), t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = (t) => (t - t0) / ((t1 - t0) || 1) * w, Y = (q) => h - 2 - (Math.min(b, Math.max(a, q)) - a) / (b - a) * (h - 4);
     return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="ar ${c}" d="${areaOf(pts, X, Y, h)}"/><path class="ln ${c}" d="${pathOf(pts, X, Y)}"/></svg>`;
   }
 
@@ -351,6 +351,7 @@
     return { t0, t1, hours, dev, net };
   });
 
+  const known = (h) => !!h?.rows.some((r) => r.s === 'home' || r.s === 'not_home');
   function assess(c, h, days, cfg) {
     const why = [], tips = [], weak = cfg.signal_weak ?? -75, ok = cfg.signal_ok ?? -67; let pen = 0;
     const sig = h.sig ?? c.signal, n = h.drops.length, perDay = n / days;
@@ -501,7 +502,7 @@
   function parseMesh(topo, hosts) {
     const I = new Map(), nodes = new Map(), dev = {}, H = {};
     for (const n of topo?.nodes || []) { nodes.set(n.uid, n); for (const f of n.node_interfaces || []) I.set(f.uid, { f, n }); }
-    const info = (f) => { const [t, b] = String(f?.name || '').split(':'); return { lan: f?.type === 'LAN', port: f?.type === 'LAN' && /^LAN$/i.test(t) && b ? b : '', band: BAND[b] || '', chan: f?.current_channel || null, guest: /GUEST/i.test(f?.opmode || f?.op_mode || '') }; };
+    const info = (f) => { const [t, b] = String(f?.name || '').split(':'); return { lan: f?.type === 'LAN', port: f?.type === 'LAN' && /^LAN$/i.test(t) && /^\w{1,8}$/.test(b || '') ? b : '', band: BAND[b] || '', chan: Number(f?.current_channel) || null, guest: /GUEST/i.test(f?.opmode || f?.op_mode || '') }; };
     const up = {}, chans = {};
     for (const n of nodes.values()) for (const f of n.node_interfaces || []) {
       const i = info(f); if (n.is_meshed && /^AP:/.test(f.name || '') && i.band && i.chan) ((chans[n.device_name] ??= {})[i.band] = i.chan);
@@ -511,7 +512,7 @@
         if (a.n.is_meshed && b.n.is_meshed) {
           // Richtung: der Repeater hängt am Master bzw. mit seiner UPLINK-Schnittstelle am anderen Gerät
           const kid = b.n.mesh_role === 'slave' && (a.n.mesh_role === 'master' || /^UPLINK/.test(b.f.name || '')) ? b : a.n.mesh_role === 'slave' ? a : b, par = kid === b ? a : b, x = info(par.f), y = info(kid.f), mb = Math.max(l.cur_data_rate_tx || 0, l.cur_data_rate_rx || 0) / 1000, top = Math.max(l.max_data_rate_tx || 0, l.max_data_rate_rx || 0) / 1000;
-          up[kid.n.device_name] = { to: par.n.device_name, lan: l.type === 'LAN', band: x.band || y.band, rate: mb || top || null, sig: l.type === 'WLAN' && l.rx_rcpi < 0 ? l.rx_rcpi : null };
+          up[kid.n.device_name] = { to: par.n.device_name, lan: l.type === 'LAN', band: x.band || y.band, rate: mb || top || null, sig: l.type === 'WLAN' && Number(l.rx_rcpi) < 0 ? Number(l.rx_rcpi) : null };
         } else { const ap = a.n.is_meshed ? a : b, cl = ap === a ? b : a; if (ap.n.is_meshed) dev[hex(cl.f.mac_address)] = info(ap.f); }
       }
     }
@@ -644,7 +645,11 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
       this.shadowRoot.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.name === 'nm') this.act('rename', this.ui.sheet); });
       this.redraw = () => this.draw();
     }
-    setConfig(c) { this.cfg = { ...c }; this.init?.(); this.data = null; this.err = null; this.loaded = 0; this.busy = false; this.tok = null; this.sig = null; if (this._hass) this.hass = this._hass; }
+    setConfig(c) {
+      this.cfg = { ...c };
+      for (const k of ['signal_ok', 'signal_weak', 'short_drop', 'tariff_down', 'tariff_up']) { const v = this.cfg[k]; if (v == null) continue; if (v === '' || !Number.isFinite(Number(v))) delete this.cfg[k]; else this.cfg[k] = Number(v); }
+      this.init?.(); this.data = null; this.err = null; this.loaded = 0; this.busy = false; this.tok = null; this.sig = null; if (this._hass) this.hass = this._hass;
+    }
     connectedCallback() {
       this.ro ??= new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w && w !== this.w) { this.w = w; this.draw(); } });
       oui.subs.add(this.redraw); this.ro.observe(this.root); this.timer = setInterval(() => { this.draw(); this.maybeLoad(); }, MIN); this.maybeLoad();
@@ -688,7 +693,7 @@ ul{margin:0;padding-left:20px}li{margin:8px 0}
     failNote() { return this.fail ? this.note(`${tt('Das hat nicht geklappt: {0}', esc(this.fail))}`) : ''; }
     seg(act, cur, o) { return `<div class="seg" role="group">${Object.entries(o).map(([v, l]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === v}">${l}</button>`).join('')}</div>`; }
     chips(act, cur, list) { return `<div class="chips" role="group">${list.map(([v, l, n]) => `<button class="chip" data-k="${act}-${esc(v)}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${cur === v}">${esc(l)}${n != null ? `<span>${n}</span>` : ''}</button>`).join('')}</div>`; }
-    armBtn(id, ic, label, ask) { return id ? `<button class="btn ${this.ui.arm === id ? 'arm' : ''}" data-k="${id}" data-act="press" data-v="${id}">${icon(ic)}${this.ui.arm === id ? ask : label}</button>` : ''; }
+    armBtn(id, ic, label, ask) { return id ? `<button class="btn ${this.ui.arm === id ? 'arm' : ''}" data-k="${esc(id)}" data-act="press" data-v="${esc(id)}">${icon(ic)}${this.ui.arm === id ? ask : label}</button>` : ''; }
     draw() {
       if (!this._hass || !this.cfg) return;
       let html;
@@ -762,7 +767,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     }
     toggle(id, name, sub, ic, row = '') {
       const s = this.hass.states[id]?.state, armed = this.ui.arm === id;
-      return `<button class="tg ${row} ${armed ? 'arm' : ''}" data-k="t-${id}" role="switch" aria-checked="${s === 'on'}" data-act="toggle" data-v="${id}" ${bad(s) ? 'disabled' : ''}>${icon(ic)}<span><b>${esc(name)}</b><span class="cap">${armed ? tt('Zum Ausschalten nochmal tippen') : `${s === 'on' ? tt('An') : s === 'off' ? tt('Aus') : tt('Nicht verfügbar')}${sub ? ` · ${esc(sub)}` : ''}`}</span></span></button>`;
+      return `<button class="tg ${row} ${armed ? 'arm' : ''}" data-k="t-${esc(id)}" role="switch" aria-checked="${s === 'on'}" data-act="toggle" data-v="${esc(id)}" ${bad(s) ? 'disabled' : ''}>${icon(ic)}<span><b>${esc(name)}</b><span class="cap">${armed ? tt('Zum Ausschalten nochmal tippen') : `${s === 'on' ? tt('An') : s === 'off' ? tt('Aus') : tt('Nicht verfügbar')}${sub ? ` · ${esc(sub)}` : ''}`}</span></span></button>`;
     }
     dev(c, sub, right, left = '') { return `<button class="dev ${c.online ? '' : 'off'}" data-k="d-${esc(c.key)}" data-act="sheet" data-v="${esc(c.key)}">${left}<span class="m"><b>${esc(c.name)}</b><span class="cap">${esc(sub)}</span></span>${right}</button>`; }
     // Detailfenster für ein Gerät, von mehreren Karten genutzt
@@ -770,15 +775,15 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const D = this.data?.D || this.sheetD, h = D?.dev[c.key], a = h && assess(c, h, D.hours / 24, this.cfg), lv = c.online ? sigLevel(c.signal, this.cfg) : null, W = h && D.t1 - D.t0;
       const sp = h ? spark(h.pts, 'k1', 300, 58, -95, -35) : '';
       return `<div class="hd"><div><h2>${esc(c.name)}</h2><div class="cap">${esc([c.online ? tt('Online') : tt('Offline'), kindT(c), c.ap !== UNKNOWN_AP && c.ap].filter(Boolean).join(' · '))}</div></div><span class="sp"></span><button class="x" data-act="close" aria-label="${tt('Schließen')}">${icon('x')}</button></div>
-      <div class="tiles">${lv ? tile(tt('Signal'), `${nf(c.signal)} dBm`, lv.t) : ''}${c.down != null || c.up != null ? tile(tt('Linkrate'), `↓ ${fRate(c.down)}`, `↑ ${fRate(c.up)}`) : c.maxDown != null ? tile(tt('Linkrate maximal'), fRate(c.maxDown)) : ''}${h ? tile(tt('Heute online'), fDur(h.today)) : ''}${c.band ? tile(tt('Funkband'), c.band, c.chan ? `${tt('Kanal {0}', c.chan)}` : '') : c.port ? tile(tt('LAN-Anschluss'), `LAN ${esc(c.port)}`) : ''}${c.guest ? tile(tt('Netz'), tt('Gastnetz')) : c.vpn ? tile(tt('Netz'), 'VPN') : ''}${!c.online && c.last ? tile(tt('Zuletzt gesehen'), `${tt('vor {0}', fDur(since(c.last)))}`) : ''}${a ? tile(tt('Bewertung'), `${tt('{0} von 100', a.score)}`, a.why.length ? '' : a.blind ? tt('Signal nicht gemessen') : tt('keine Auffälligkeiten')) : ''}</div>
+      <div class="tiles">${lv ? tile(tt('Signal'), `${nf(c.signal)} dBm`, lv.t) : ''}${c.down != null || c.up != null ? tile(tt('Linkrate'), `↓ ${fRate(c.down)}`, `↑ ${fRate(c.up)}`) : c.maxDown != null ? tile(tt('Linkrate maximal'), fRate(c.maxDown)) : ''}${known(h) ? tile(tt('Heute online'), fDur(h.today)) : ''}${c.band ? tile(tt('Funkband'), esc(c.band), c.chan ? `${tt('Kanal {0}', esc(c.chan))}` : '') : c.port ? tile(tt('LAN-Anschluss'), `LAN ${esc(c.port)}`) : ''}${c.guest ? tile(tt('Netz'), tt('Gastnetz')) : c.vpn ? tile(tt('Netz'), 'VPN') : ''}${!c.online && c.last ? tile(tt('Zuletzt gesehen'), `${tt('vor {0}', fDur(since(c.last)))}`) : ''}${a ? tile(tt('Bewertung'), `${tt('{0} von 100', a.score)}`, a.why.length ? '' : a.blind ? tt('Signal nicht gemessen') : tt('keine Auffälligkeiten')) : ''}</div>
       ${this.ident(c)}${this.visitList(c)}
-      ${h ? sec(D.hours <= 24 ? tt('Letzte 24 Stunden') : `${tt('Letzte {0} Tage', D.hours / 24)}`, `<div class="tl ${c.kind}">${h.rows.map((r, i) => r.s !== 'home' ? '' : `<i style="left:${((r.t - D.t0) / W * 100).toFixed(2)}%;width:${(((h.rows[i + 1]?.t ?? D.t1) - r.t) / W * 100).toFixed(2)}%"></i>`).join('')}</div><div class="hx"><span>${fDate(D.t0)}</span><span>${tt('jetzt')}</span></div>`, `${tt('{0} % der Zeit', nf(h.share))}`) : ''}
+      ${known(h) ? sec(D.hours <= 24 ? tt('Letzte 24 Stunden') : `${tt('Letzte {0} Tage', D.hours / 24)}`, `<div class="tl ${c.kind}">${h.rows.map((r, i) => r.s !== 'home' ? '' : `<i style="left:${((r.t - D.t0) / W * 100).toFixed(2)}%;width:${(((h.rows[i + 1]?.t ?? D.t1) - r.t) / W * 100).toFixed(2)}%"></i>`).join('')}</div><div class="hx"><span>${fDate(D.t0)}</span><span>${tt('jetzt')}</span></div>`, `${tt('{0} % der Zeit', nf(h.share))}`) : ''}
       ${sp ? sec(tt('Signalverlauf'), `<div class="k1">${sp}</div>`, `${tt('{0} bis {1} dBm', nf(h.min), nf(h.max))}`) : ''}
       ${h?.drops.length ? sec(tt('Aussetzer#T'), `<div class="feed">${h.drops.slice(-4).reverse().map((d) => `<div class="ev warn"><span>${fDate(d.t)}</span><span class="cap">${fDur(d.dur)}</span></div>`).join('')}</div>`, h.drops.length > 4 ? `${tt('{0} insgesamt', h.drops.length)}` : '') : ''}
       ${a?.tips.length ? sec(tt('Was hilft'), `<ul>${a.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`) : ''}
       ${sec(tt('Netzwerk'), `<div class="tiles">${tile(tt('IP-Adresse'), esc(c.ip), '', 'sm')}${tile(tt('WLAN-Name'), esc(c.ssid), '', 'sm')}${tile(tt('MAC-Adresse'), esc(c.mac), '', 'sm mac')}${tile(tt('Hostname'), esc(c.host), '', 'sm')}</div>${this.admin && c.ip && this.hass.devices?.[c.key] ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="fixed" data-v="${esc(c.key)}">${icon('pin')}${isFixed(this.hass, c.key) ? tt('Feste IP, Markierung entfernen') : tt('Als feste IP markieren')}</button></div>` : ''}`)}
       ${c.r.internet_access ? `<div class="sec">${this.toggle(c.r.internet_access, tt('Internetzugang'), '', 'globe', 'rw')}</div>` : ''}
-      <div class="btns"><button class="btn" data-act="more" data-v="${c.r.signal_strength || c.tracker}">${icon('chart')}${tt('Verlauf öffnen')}</button>${c.r.wake_on_lan ? `<button class="btn" data-act="wol" data-v="${c.r.wake_on_lan}">${icon('power')}${this.ui.sent === c.r.wake_on_lan ? tt('Wecksignal gesendet') : tt('Aufwecken')}</button>` : this.admin && c.kind !== 'wlan' && c.mac ? `<button class="btn" data-act="wolon" data-v="${esc(c.key)}">${icon('power')}${this.ui.done === 'wol' ? tt('Taste erscheint in etwa 30 Sekunden') : tt('Aufwecken einrichten')}</button>` : ''}</div>${this.failNote()}`;
+      <div class="btns"><button class="btn" data-act="more" data-v="${esc(c.r.signal_strength || c.tracker)}">${icon('chart')}${tt('Verlauf öffnen')}</button>${c.r.wake_on_lan ? `<button class="btn" data-act="wol" data-v="${esc(c.r.wake_on_lan)}">${icon('power')}${this.ui.sent === c.r.wake_on_lan ? tt('Wecksignal gesendet') : tt('Aufwecken')}</button>` : this.admin && c.kind !== 'wlan' && c.mac ? `<button class="btn" data-act="wolon" data-v="${esc(c.key)}">${icon('power')}${this.ui.done === 'wol' ? tt('Taste erscheint in etwa 30 Sekunden') : tt('Aufwecken einrichten')}</button>` : ''}</div>${this.failNote()}`;
     }
     // Befunde zu Anschluss und Zugangspunkten
     findings(D, line, X) {
@@ -1329,6 +1334,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
     ['Aussetzer#T', 'Dropouts', 'Onderbrekingen', 'Coupures', 'Interruzioni', 'Cortes', 'Przerwy'],
     ['Geräte#T', 'Devices', 'Apparaten', 'Appareils', 'Dispositivi', 'Dispositivos', 'Urządzenia'],
     ['Verbindungen#T', 'Connections', 'Verbindingen', 'Connexions', 'Connessioni', 'Conexiones', 'Połączenia'],
+    ['Für diesen Zeitraum sind keine Werte aufgezeichnet.', 'No values were recorded for this period.', 'Voor deze periode zijn geen waarden opgeslagen.', 'Aucune valeur n’a été enregistrée pour cette période.', 'Nessun valore registrato per questo periodo.', 'No hay valores registrados para este periodo.', 'Brak zapisanych wartości dla tego okresu.'],
     ['An', 'On', 'Aan', 'Activé', 'Attivato', 'Encendido', 'Włączone'],
   ];
 
@@ -1419,11 +1425,11 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const d = this.data, rg = this.seg('range', this.ui.range, { 1: tt('1 Std.'), 6: tt('6 Std.'), 24: tt('24 Std.'), 168: tt('7 Tage') });
       if (!this.box.r.kb_s_received && !this.box.r.kb_s_sent) return this.head(tt('Datenverkehr')) + `<div class="empty">${tt('Keine Durchsatz-Sensoren vorhanden.')}</div>`;
       const vals = (p) => (p || []).map((q) => q[1]).filter((v) => v != null), mx = (p) => vals(p).length ? Math.max(...vals(p)) : null, V = d?.vol, wk = V?.week.some((x) => x.d != null) ? V.week : null;
-      const top = wk && Math.max(...wk.map((x) => (x.d || 0) + (x.u || 0)), 0.1), pk = this.ui.range > 24 ? tt('Höchstes Stundenmittel') : tt('Spitze');
+      const top = wk && Math.max(...wk.map((x) => (x.d || 0) + (x.u || 0)), 0.1), pk = this.ui.range > 24 ? tt('Höchstes Stundenmittel') : tt('Spitze'), some = !!d && vals(d.D).length + vals(d.U).length > 0;
       return `${this.head(tt('Datenverkehr'), rg)}
-      <div class="lg"><span><span class="key k1"></span>${tt('Download')}</span><span><span class="key k2"></span>${tt('Upload')}</span><span class="sp"></span><span>Mbit/s</span></div>
-      <div class="plot">${d ? chart({ w: this.pw(), h: 230, t0: d.t0, t1: d.t1, long: this.ui.range > 24, series: [{ name: tt('Download'), c: 'k1', pts: d.D }, { name: tt('Upload'), c: 'k2', pts: d.U }] }) : this.wait()}<div class="tip" data-k="tip" data-static></div></div>
-      ${d ? `<div class="cap" style="margin-top:14px">${pk}: ↓ ${fRate(mx(d.D))}, ↑ ${fRate(mx(d.U))}</div>` : ''}
+      ${d && !some ? '' : `<div class="lg"><span><span class="key k1"></span>${tt('Download')}</span><span><span class="key k2"></span>${tt('Upload')}</span><span class="sp"></span><span>Mbit/s</span></div>`}
+      <div class="plot"${d && !some ? ' style="min-height:0"' : ''}>${d && !some ? `<div class="empty">${tt('Für diesen Zeitraum sind keine Werte aufgezeichnet.')}</div>` : d ? chart({ w: this.pw(), h: 230, t0: d.t0, t1: d.t1, long: this.ui.range > 24, series: [{ name: tt('Download'), c: 'k1', pts: d.D }, { name: tt('Upload'), c: 'k2', pts: d.U }] }) : this.wait()}<div class="tip" data-k="tip" data-static></div></div>
+      ${some ? `<div class="cap" style="margin-top:14px">${pk}: ↓ ${fRate(mx(d.D))}, ↑ ${fRate(mx(d.U))}</div>` : ''}
       ${wk ? sec(tt('Datenvolumen pro Tag'), `<div class="cols">${wk.map((x) => { const s = (x.d || 0) + (x.u || 0); return `<div class="col" title="↓ ${fSize(x.d)}, ↑ ${fSize(x.u)}"><b>${x.d == null && x.u == null ? '–' : nf(s, s < 10 ? 1 : 0)}</b><div class="st">${s ? `<i class="k2" style="height:${((x.u || 0) / top * 100).toFixed(1)}%"></i><i class="k1" style="height:${((x.d || 0) / top * 100).toFixed(1)}%"></i>` : ''}</div>${new Date(x.t).toLocaleDateString(LOC, { weekday: 'short' })}</div>`; }).join('')}</div>`, 'GB') : ''}
       ${V?.sum ? `<div class="sec tiles">${tile(V.partial ? tt('Diesen Monat erfasst') : tt('Dieser Monat'), fSize(V.sum))}${V.avg != null ? tile(tt('Pro Tag im Schnitt'), fSize(V.avg)) : ''}${V.proj != null ? tile(tt('Hochrechnung Monatsende'), fSize(V.proj)) : ''}</div>` : ''}`;
     }
@@ -1432,7 +1438,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const p = this.shadowRoot.querySelector('.plot'); if (!p || p._on) return; p._on = true;
       const tip = p.querySelector('.tip'), hide = () => { tip.innerHTML = ''; };
       p.addEventListener('pointermove', (e) => {
-        const d = this.data; if (!d?.D.length) return;
+        const d = this.data; if (!d?.D.length || !p.querySelector('svg')) { hide(); return; }
         const w = this.pw(), x = e.clientX - p.getBoundingClientRect().left, t = d.t0 + (x - 40) / (w - 46) * (d.t1 - d.t0);
         let i = 0; d.D.forEach((q, j) => { if (Math.abs(q[0] - t) < Math.abs(d.D[i][0] - t)) i = j; });
         const px = 40 + (d.D[i][0] - d.t0) / (d.t1 - d.t0) * (w - 46);
@@ -1547,7 +1553,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       <div class="tiles">${big('crit', tt('schlecht'))}${big('warn', tt('beobachten'))}${big('good', tt('stabil'))}${N('none') ? big('none', tt('ohne Signalwert')) : ''}</div>
       <div style="margin:30px 0 20px">${this.chips('tab', tab, [['dev', tt('Geräte#T'), issues.length], ['net', tt('Netz'), F.length], ['ap', tt('Zugangspunkte')], ['time', tt('Uhrzeiten')]])}</div>${body}
       ${noSig && (tab === 'dev' || tab === 'ap') ? this.note(`${tt('<b>Für {0} fehlt die Signalstärke.</b> Einschalten kannst du sie in der Karte „Geräteverwaltung“ unter „Aufräumen“.', plural(noSig, tt('WLAN-Gerät'), tt('WLAN-Geräte')))}`) : ''}
-      <div class="cap" style="margin-top:22px">${tt('Als Aussetzer zählt, wenn ein Gerät weniger als {0} Minuten offline war. Ganz kurze Unterbrechungen sieht Home Assistant nicht.', this.cfg.short_drop ?? 30)}</div>`;
+      <div class="cap" style="margin-top:22px">${tt('Als Aussetzer zählt, wenn ein Gerät weniger als {0} Minuten offline war. Ganz kurze Unterbrechungen sieht Home Assistant nicht.', nf(this.cfg.short_drop ?? 30))}</div>`;
     }
   }
 
@@ -1566,7 +1572,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       ev.sort((a, b) => b.t - a.t);
       const top = cl.map((c) => ({ c, v: D.dev[c.key]?.today || 0, s: D.dev[c.key]?.share ?? 100 })).filter((x) => x.v > 0 && x.s < 90).sort((a, b) => b.v - a.v).slice(0, 5), mx = top[0]?.v || 1;
       return `${this.head(tt('Aktivität'), '', tt('letzte 24 Stunden'))}
-      <div class="flow k1"><div class="big" style="color:var(--tx)">${on}<small>${tt('Geräte online')}</small></div>${spark(cnt, 'k1', 400, 70, 0, Math.max(...V) * 1.1)}<div class="hx"><span>${fTime(D.t0)}</span><span>${tt('zwischen {0} und {1}', Math.min(...V), Math.max(...V))}</span><span>${tt('jetzt')}</span></div></div>
+      <div class="flow k1"><div class="big" style="color:var(--tx)">${on}<small>${tt('Geräte online')}</small></div>${cl.some((c) => known(D.dev[c.key])) ? `${spark(cnt, 'k1', 400, 70, 0, Math.max(...V) * 1.1)}<div class="hx"><span>${fTime(D.t0)}</span><span>${tt('zwischen {0} und {1}', Math.min(...V), Math.max(...V))}</span><span>${tt('jetzt')}</span></div>` : ''}</div>
       ${nw.length ? sec(tt('Neu im Netz'), `<div class="devs">${nw.slice(0, 4).map((x) => this.dev(x.c, `${tt('{0} · seit {1}', idText(this.who(x.c), x.c.name), fDate(x.t))}`, '')).join('')}</div>`, tt('letzte 7 Tage')) : ''}
       ${top.length ? sec(tt('Heute online'), top.map((x) => `<div style="margin-top:14px"><div style="display:flex;gap:12px;margin-bottom:7px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.c.name)}</span><span class="cap" style="margin-left:auto;white-space:nowrap">${fDur(x.v)}</span></div><div class="meter k1" style="margin:0"><i style="width:${x.v / mx * 100}%"></i></div></div>`).join(''), tt('ohne Dauergeräte')) : ''}
       ${sec(tt('Ereignisse'), ev.length ? `<div class="feed">${ev.slice(0, this.ui.more ? 40 : 6).map((e) => `<div class="ev ${e.c}"><span>${esc(e.x)}</span><span class="cap">${fTime(e.t)}</span></div>`).join('')}</div>${ev.length > 6 ? `<div class="btns" style="margin-top:16px"><button class="btn" data-act="flip" data-v="more">${this.ui.more ? tt('Weniger anzeigen') : tt('Mehr anzeigen')}</button></div>` : ''}` : `<div class="cap">${tt('Keine Ereignisse.')}</div>`)}`;
@@ -1608,7 +1614,7 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       const of = (role) => nodes.flatMap((n) => n.all.filter((e) => e.role === role && S[e.id]).map((e) => ({ id: e.id, a: S[e.id].attributes, s: S[e.id], node: n })));
       const short = (x) => { const f = x.a.friendly_name || x.id; return f.startsWith(x.node.name) ? f.slice(x.node.name.length).trim() || f : f; }, grid = (a, row) => a.length ? `<div class="tgs ${row ? 'w' : ''}">${a.join('')}</div>` : '';
       const W = of('wifi'), multi = new Set(W.map((x) => x.node.id)).size > 1, wifi = show('wifi') ? W.map((x) => this.toggle(x.id, short(x), multi ? x.node.name : wstd(x.a.standard), 'wifi')) : [];
-      const det = W.length && show('wifi') ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="wd">${icon('info')}${this.ui.wd ? tt('WLAN-Details ausblenden') : tt('WLAN-Details')}</button></div>${this.ui.wd ? `<div class="devs" style="margin-top:14px">${W.map((x) => `<div class="dev" data-k="w-${x.id}"><span class="m"><b>${esc(short(x))}</b><span class="cap wr">${[multi && esc(x.node.name), wstd(x.a.standard) || tt('Funkstandard unbekannt'), x.a.bssid && `BSSID ${esc(x.a.bssid)}`, `${tt('MAC-Filter {0}', x.a.mac_address_control === true ? tt('aktiv') : x.a.mac_address_control === false ? tt('aus') : tt('unbekannt'))}`].filter(Boolean).join(`<br>`)}</span></span></div>`).join('')}</div>` : ''}` : '';
+      const det = W.length && show('wifi') ? `<div class="btns" style="margin-top:14px"><button class="btn" data-act="flip" data-v="wd">${icon('info')}${this.ui.wd ? tt('WLAN-Details ausblenden') : tt('WLAN-Details')}</button></div>${this.ui.wd ? `<div class="devs" style="margin-top:14px">${W.map((x) => `<div class="dev" data-k="w-${esc(x.id)}"><span class="m"><b>${esc(short(x))}</b><span class="cap wr">${[multi && esc(x.node.name), esc(wstd(x.a.standard)) || tt('Funkstandard unbekannt'), x.a.bssid && `BSSID ${esc(x.a.bssid)}`, `${tt('MAC-Filter {0}', x.a.mac_address_control === true ? tt('aktiv') : x.a.mac_address_control === false ? tt('aus') : tt('unbekannt'))}`].filter(Boolean).join(`<br>`)}</span></span></div>`).join('')}</div>` : ''}` : '';
       const qr = show('guest') ? of('guest_qr')[0] : null, pic = qr && !bad(qr.s.state) && qr.a.entity_picture;
       const cl = clientList(this.hass, this.m).filter((c) => c.r.internet_access), locked = cl.filter((c) => c.access === 'off'), q = (this.ui.q || '').toLowerCase().trim();
       const vis = q ? cl.filter((c) => c.name.toLowerCase().includes(q)) : this.ui.more ? cl : [...locked, ...cl.filter((c) => c.access !== 'off')].slice(0, 4);
@@ -1631,8 +1637,8 @@ const x = c ? this.sheet(c) : this.box && this.modal?.();
       return `${this.head(tt('Box und Repeater'), upd ? pill('warn', plural(upd, tt('Update'), tt('Updates'))) : nodes.some((n) => !bad(this.st('update', n)?.state)) ? pill('good', tt('Aktuell')) : '')}${nodes.map((n) => {
         const u = this.st('update', n), T = num(this.st('cpu_temperature', n)), b = this.st('device_uptime', n), c = on.filter((x) => x.ap === n.name), up = mesh.v?.up[n.name], ch = mesh.v?.chans[n.name], url = /^https?:\/\//.test(n.dev?.configuration_url || '') ? n.dev.configuration_url : '', v = esc(u?.attributes.installed_version || n.dev?.sw_version);
         return `<div class="unit" data-k="${esc(n.id)}"><div class="t">${icon('box')}<div><b>${esc(n.name)}</b>${n.dev?.model && n.dev.model !== n.name ? `<div class="cap">${esc(n.dev.model)}</div>` : ''}</div></div>
-        <div class="tiles">${tile('FRITZ!OS', v, u?.state === 'on' ? `${tt('{0} verfügbar', esc(u.attributes.latest_version || tt('Update')))}` : '')}${T != null ? tile('CPU', `${nf(T)} ${esc(this.st('cpu_temperature', n).attributes.unit_of_measurement || '°C')}`) : ''}${b && !bad(b.state) ? tile(tt('Läuft seit'), fDur(since(b.state))) : ''}${c.length ? tile(tt('Verbunden'), plural(c.length, tt('Gerät'), tt('Geräte'))) : ''}${up ? tile(tt('Angebunden über'), up.lan ? 'LAN' : up.band || tt('WLAN'), [esc(up.to), up.rate && fRate(up.rate), up.sig != null && `${nf(up.sig)} dBm`].filter(Boolean).join(' · ')) : ''}${ch ? tile(tt('WLAN-Kanäle'), Object.entries(ch).map(([b, k]) => `${k}`).join(' / '), Object.keys(ch).join(' / ')) : ''}</div>
-        <div class="btns">${u?.state === 'on' ? `<button class="btn" data-act="more" data-v="${n.r.update}">${icon('down')}${tt('Update ansehen')}</button>` : ''}${this.armBtn(n.r.reboot, 'power', tt('Neu starten'), tt('Jetzt neu starten?'))}${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon('out')}${tt('Oberfläche')}</a>` : ''}</div></div>`;
+        <div class="tiles">${tile('FRITZ!OS', v, u?.state === 'on' ? `${tt('{0} verfügbar', esc(u.attributes.latest_version || tt('Update')))}` : '')}${T != null ? tile('CPU', `${nf(T)} ${esc(this.st('cpu_temperature', n).attributes.unit_of_measurement || '°C')}`) : ''}${b && !bad(b.state) ? tile(tt('Läuft seit'), fDur(since(b.state))) : ''}${c.length ? tile(tt('Verbunden'), plural(c.length, tt('Gerät'), tt('Geräte'))) : ''}${up ? tile(tt('Angebunden über'), up.lan ? 'LAN' : esc(up.band) || tt('WLAN'), [esc(up.to), up.rate && fRate(up.rate), up.sig != null && `${nf(up.sig)} dBm`].filter(Boolean).join(' · ')) : ''}${ch ? tile(tt('WLAN-Kanäle'), Object.values(ch).map(esc).join(' / '), Object.keys(ch).map(esc).join(' / ')) : ''}</div>
+        <div class="btns">${u?.state === 'on' ? `<button class="btn" data-act="more" data-v="${esc(n.r.update)}">${icon('down')}${tt('Update ansehen')}</button>` : ''}${this.armBtn(n.r.reboot, 'power', tt('Neu starten'), tt('Jetzt neu starten?'))}${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon('out')}${tt('Oberfläche')}</a>` : ''}</div></div>`;
       }).join('')}${this.failNote()}`;
     }
   }

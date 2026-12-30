@@ -1,5 +1,19 @@
 # Changelog / Änderungen
 
+## 2.5.5
+
+**English**
+
+- Security: some values were inserted into the cards without escaping, so manipulated data could have run code in the browser. Affected were the Wi-Fi standard in the Wi-Fi details, the Wi-Fi channel from the mesh data and the options `tariff_down`, `tariff_up` and `short_drop`. All of them are now secured. Updating is recommended.
+- Entity IDs are escaped as well, invalid numbers in the options are ignored
+- Charts without data are hidden, the “Traffic” card shows a message instead of empty axes
+
+**Deutsch**
+
+- Sicherheit: Einige Werte gelangten ungeschützt in die Karten, sodass manipulierte Daten Code im Browser hätten ausführen können. Betroffen waren der WLAN-Standard in den WLAN-Details, der Funkkanal aus den Mesh-Daten und die Optionen `tariff_down`, `tariff_up` und `short_drop`. Alle sind jetzt abgesichert. Das Update ist empfohlen.
+- Auch Entitäts-IDs werden abgesichert, ungültige Zahlen in den Optionen werden ignoriert
+- Diagramme ohne Daten werden ausgeblendet, die Karte „Datenverkehr“ zeigt statt leerer Achsen einen Hinweis
+
 ## 2.5.4
 
 **English**
