@@ -91,6 +91,8 @@ Paste the content of [`dashboards/fritzbox-dashboard.en.yaml`](dashboards/fritzb
 | `custom:fritz-control-card` | Wi-Fi with details, guest QR code and password, internet access, ports, call diversions, call a number | `sections` |
 | `custom:fritz-system-card` | Firmware, temperature, restart | – |
 
+**Save space:** Tap a title to collapse a section or the whole card. In “Connections” this also works for every access point. The browser remembers the state, so every device keeps its own.
+
 All options are optional and available in the visual editor. Every card also accepts `title` and `box` (device ID, if you have set up more than one FRITZ!Box).
 
 | Option | Meaning | Default |

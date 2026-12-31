@@ -1,5 +1,23 @@
 # Changelog / Änderungen
 
+## 2.6.0
+
+**English**
+
+- Collapse to save space: tap a title to fold a section, a single box or repeater, or the whole card down to its header
+- In the “Connections” card every access point can be folded
+- Each browser remembers what is folded, so phone and wall tablet can differ. Where useful, collapsed sections show how many entries they contain
+- Collapsed cards no longer load history, except the “Overview” card
+- The Wi-Fi switches in the “Control” card now have their own section
+
+**Deutsch**
+
+- Einklappen spart Platz: Ein Tipp auf den Titel klappt einen Abschnitt, eine einzelne Box, einen Repeater oder die ganze Karte bis auf die Kopfzeile ein
+- In der Karte „Verbindungen“ lässt sich jeder Zugangspunkt einklappen
+- Jeder Browser merkt sich seinen Stand, Handy und Wandtablet können also verschieden sein. Eingeklappte Abschnitte zeigen die Anzahl ihrer Einträge, wo es sinnvoll ist
+- Eingeklappte Karten laden keinen Verlauf mehr, ausgenommen „Überblick“
+- Die WLAN-Schalter in der Karte „Steuerung“ haben jetzt einen eigenen Abschnitt
+
 ## 2.5.5
 
 **English**

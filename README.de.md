@@ -91,6 +91,8 @@ Den Inhalt von [`dashboards/fritzbox-dashboard.de.yaml`](dashboards/fritzbox-das
 | `custom:fritz-control-card` | WLAN mit Details, Gäste-QR-Code und -Passwort, Internetzugang, Ports, Rufumleitungen, Nummer anrufen | `sections` |
 | `custom:fritz-system-card` | Firmware, Temperatur, Neustart | – |
 
+**Platz sparen:** Ein Tipp auf einen Titel klappt den Abschnitt oder die ganze Karte ein. In „Verbindungen“ geht das auch mit jedem Zugangspunkt. Der Browser merkt sich den Stand, jedes Gerät hat also seinen eigenen.
+
 Alle Optionen sind freiwillig und im visuellen Editor einstellbar. Jede Karte kennt außerdem `title` und `box` (Geräte-ID, falls mehrere FRITZ!Boxen eingerichtet sind).
 
 | Option | Bedeutung | Vorgabe |
